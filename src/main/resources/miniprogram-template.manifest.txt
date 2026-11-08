@@ -3,6 +3,7 @@
 app.js
 app.json
 app.wxss
+images/volume-up.png
 pages/index/index.js
 pages/index/index.json
 pages/index/index.wxml

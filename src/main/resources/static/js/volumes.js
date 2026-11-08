@@ -75,8 +75,21 @@ function volumeManagerApp() {
             return n;
         },
 
+        /**
+         * 分卷文案：统一走 SC.volumeLabel（`第N卷 卷标题`）。
+         * 原来这里手拼 `'第' + n + '卷' + ' ' + title`，而 title 在卷没改名时本身就是「第N卷」，
+         * 页面上就出现了「第1卷 第1卷」。
+         */
         volumeLabel(v) {
-            return '第' + v.volumeNumber + '卷' + (v.title ? ' ' + v.title : '');
+            return SC.volumeLabel(v);
+        },
+
+        volumeNo(v) {
+            return SC.volumeNo(v);
+        },
+
+        volumeTitleOf(v) {
+            return SC.volumeTitle(v);
         },
 
         // ------------------------- 选择 & 移动 -------------------------
@@ -199,7 +212,9 @@ function volumeManagerApp() {
         },
 
         async renameVolume(v) {
-            const input = window.prompt('分卷标题', v.title || ('第' + v.volumeNumber + '卷'));
+            // 输入框默认值只放「标题」部分（已剥掉卷号）：把「第1卷」当默认值会让用户
+            // 误以为标题就是卷号，改完页面上就成了「第1卷 第1卷」
+            const input = window.prompt('分卷标题', this.volumeTitleOf(v));
             if (input === null) return;
             this.busy = true;
             this.error = '';

@@ -116,7 +116,7 @@
                                          item.story.status == 'OUTLINE_READY' ? '大纲就绪' :
                                          item.story.status == 'IN_PROGRESS' ? '创作中' : '已完成'">状态</span>
                         <span class="badge bg-outline-secondary" x-show="item.story.attachedVolume != null"
-                              x-text="'关联卷' + item.story.attachedVolume">关联卷</span>
+                              x-text="'关联 ' + volumeLabelOf(item.story.attachedVolume)">关联卷</span>
                     </div>
                 </div>
                 <div class="card-footer bg-transparent">
@@ -187,7 +187,7 @@
                                 <select class="form-select" x-model="form.attachedVolume">
                                     <option :value="null">-- 不关联 --</option>
                                     <template x-for="v in volumes" :key="v.volumeNumber"><option :value="v.volumeNumber"
-                                            x-text="'第' + v.volumeNumber + '卷 ' + (v.title || '') + (v.arcName != null ? ' [' + v.arcName + ']' : '')">
+                                            x-text="volumeLabel(v)">
                                     </option></template>
                                 </select>
                             </div>
@@ -247,7 +247,7 @@
                             <tr><th width="100">标题</th><td x-text="form.title"></td></tr>
                             <tr><th>类型</th><td x-text="form.type === 'SUPPLEMENTARY' ? '正传补充' : '衍生故事'"></td></tr>
                             <tr x-show="form.description"><th>简介</th><td x-text="form.description"></td></tr>
-                            <tr x-show="form.attachedVolume"><th>关联卷</th><td x-text="'第' + form.attachedVolume + '卷'"></td></tr>
+                            <tr x-show="form.attachedVolume"><th>关联卷</th><td x-text="volumeLabelOf(form.attachedVolume)"></td></tr>
                             <tr><th>章节数</th><td x-text="form.chapterCount || 3"></td></tr>
                             <tr><th>角色</th><td x-text="form.characterIds.length + ' 位角色'"></td></tr>
                             <tr x-show="form.creativeGuidance"><th>创作指导</th><td x-text="form.creativeGuidance.substring(0,50) + (form.creativeGuidance.length > 50 ? '...' : '')"></td></tr>
@@ -355,6 +355,16 @@ function sideStoryList() {
             if (!confirm('确定删除此番外？所有章节将一并删除。')) return;
             await fetch(`/projects/${projectId}/side-stories/api/${id}`, { method: 'DELETE' });
             window.location.reload();
+        },
+
+        /** 分卷下拉 / 关联卷文案：「第N卷 卷标题」（统一文案见 common.js 的 SC.volumeLabel） */
+        volumeLabel(v) {
+            return SC.volumeLabel(v);
+        },
+
+        /** 只有卷号（attachedVolume）时按卷号查文案，查不到就退回「第N卷」 */
+        volumeLabelOf(volumeNumber) {
+            return SC.volumeLabelOf(this.volumes, volumeNumber);
         }
     };
 }

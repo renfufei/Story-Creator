@@ -126,6 +126,7 @@
                       data-i="{{index}}" bindtap="onTapLeft"
                       hover-class="{{autoMode ? 'none' : 'wm-tap'}}">
                     <text class="wm-card-text">{{item.text}}</text>
+                    <image class="wm-snd" wx:if="{{soundMark}}" src="/images/volume-up.png" mode="aspectFit"></image>
                 </view>
             </view>
             <view class="wm-col wm-col-zh">

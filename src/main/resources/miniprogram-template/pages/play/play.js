@@ -51,6 +51,8 @@ Page({
     /* 册 / 关 */
     /* loaded：初始化完成之前页面显示「正在准备词库」，而不是把失败兜底当默认背景 */
     bookId: '', bookLabel: '', levelIndex: 0, levelCount: 0, theme: '', loaded: false,
+    /* 这一册有没有内置读音：有则在英文词卡右侧挂一个小喇叭（见 wxml 的 .wm-snd） */
+    soundMark: false,
     /* 棋盘 */
     leftCards: [], rightCards: [],
     /* 顶部进度 */
@@ -313,6 +315,8 @@ Page({
     /* ---- 册 / 关 ---- */
     patch.bookId = s.bookId;
     patch.bookLabel = book ? book.label : '';
+    /* 小喇叭只跟「这册有没有读音」有关，与当前朗读档位（内置 / 系统）无关 */
+    patch.soundMark = !!(book && book.hasAudio);
     patch.levelIndex = s.levelIndex;
     patch.levelCount = lc;
     patch.theme = lv ? lv.theme : '';

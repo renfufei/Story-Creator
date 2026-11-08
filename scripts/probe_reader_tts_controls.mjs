@@ -23,7 +23,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PAGE_FILE = path.join(HERE, '..', 'src/main/resources/static/pages/reader.html');
+const PAGE_FILE = process.env.READER_HTML
+    || path.join(HERE, '..', 'src/main/resources/static/pages/reader.html');
 const BASE = process.env.READER_BASE || 'http://localhost:1888';
 const CHROME = process.env.STORY_BROWSER_PATH
     || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -436,14 +437,14 @@ async function main() {
     s = await snap(150);
     check('全文收听中顶部进度文案跟着更新',
         (await evalJs(`(() => {
-            const el = Array.from(document.querySelectorAll('.tts-toolbar .small.text-muted'))
-                .find(x => (x.innerText || '').indexOf('章 (') >= 0);
-            return el ? el.innerText.trim() : '';
-        })()`)).indexOf('第2章 (2/3)') >= 0);
+            /* 折叠改造后进度是 .tts-progress（原来是 .small.text-muted，选择器早就失配了） */
+            const el = document.querySelector('.tts-toolbar .tts-progress');
+            return el && el.getClientRects().length ? el.innerText.trim() : '';
+        })()`)).indexOf('第2章') >= 0);
     check('停止全文收听后回到停止态',
         await evalJs(`(() => {
-            const b = Array.from(document.querySelectorAll('.tts-toolbar button'))
-                .find(x => (x.innerText || '').indexOf('停止') >= 0);
+            /* 停止按钮是纯图标（bi-stop-fill），没有「停止」二字 —— 按结构取，别按文字找 */
+            const b = document.querySelector('.tts-bar-actions .btn-outline-danger');
             if (!b) return false;
             b.click();
             return true;

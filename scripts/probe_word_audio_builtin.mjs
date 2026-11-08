@@ -28,7 +28,7 @@ const CHROME = process.env.STORY_BROWSER_PATH
 const PORT = Number(process.env.WM_CDP_PORT || 9361);
 const OUT = process.env.WM_OUT || '/tmp/wm-audio-probe';
 const BOOK = 'pep-3-1';
-const EMPTY_BOOK = 'pep-7-1';      // 初中册，尚未生成音频
+const EMPTY_BOOK = 'cet-4';        // 四级册：至今没有内置读音（初中高中都已接入）
 
 /* 拦截本地页面：静态页在 jar 里，不拦就只能验「上次打包的版本」。
    WM_NO_INTERCEPT=1 可关掉（打包重启之后直接验线上页）。 */

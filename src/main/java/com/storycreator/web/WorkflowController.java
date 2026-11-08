@@ -1068,18 +1068,39 @@ public class WorkflowController {
         for (VolumeChapterGroup g : volumeService.resolveGroups(projectId)) {
             numbersByVolumeNumber.put(g.volumeNumber(), g.chapterNumbers());
         }
+        // 计划区间：来自 chapter_outlines（章节大纲自带的 volume_number 即权威归属），与 /outline/data 同源。
+        // ★ 不能拿 volume_outlines.chapter_start/end 当计划区间 —— 它会被 refreshRanges() 按「已写正文」
+        //   重算，写作刚开始只写到第 4 章时就会变成 1~4，卷头于是显示成「(第1-4章)」。
+        Map<Integer, int[]> plannedRanges = new HashMap<>();
+        Map<Integer, Integer> plannedCounts = new HashMap<>();
+        List<ChapterOutlineEntity> allOutlines =
+                chapterOutlineRepository.findByProjectIdOrderByChapterNumber(projectId);
+        groupChaptersByVolume(volumes, allOutlines).forEach((vn, list) -> {
+            if (!list.isEmpty()) {
+                plannedRanges.put(vn, new int[]{
+                        list.get(0).getChapterNumber(),
+                        list.get(list.size() - 1).getChapterNumber()});
+                plannedCounts.put(vn, list.size());
+            }
+        });
         return volumes.stream().map(vol -> {
             Map<String, Object> map = new LinkedHashMap<>();
             List<Integer> numbers = numbersByVolumeNumber.get(vol.getVolumeNumber());
             if (numbers == null) {
                 numbers = List.of();
             }
+            int[] planned = plannedRanges.get(vol.getVolumeNumber());
             map.put("volumeNumber", vol.getVolumeNumber());
             map.put("title", vol.getTitle());
             map.put("arcName", vol.getArcName());
             map.put("chapterStart", numbers.isEmpty() ? vol.getChapterStart() : numbers.get(0));
             map.put("chapterEnd", numbers.isEmpty() ? vol.getChapterEnd() : numbers.get(numbers.size() - 1));
             map.put("chapterNumbers", numbers);
+            // 计划区间 / 计划章数：卷头「(第X-Y章)」与「n/N 已写」的分母都用它，
+            // 否则写作过程中会随已写章数不断缩水
+            map.put("plannedStart", planned == null ? 0 : planned[0]);
+            map.put("plannedEnd", planned == null ? 0 : planned[1]);
+            map.put("plannedCount", plannedCounts.getOrDefault(vol.getVolumeNumber(), 0));
             return map;
         }).toList();
     }

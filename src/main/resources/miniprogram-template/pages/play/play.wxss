@@ -995,3 +995,22 @@
   .wm-board { padding: 12rpx 16rpx; gap: 0 20rpx; }
   .wm-col { gap: 16rpx; }
 }
+
+/* ---- 读音标识：有读音的册，英文词卡右侧挂一个小喇叭 ----
+   绝对定位落在 .wm-col-en .wm-card 已经留出的 56rpx 右内边距里，
+   所以不会顶到文字、也不会让卡片长高；没有读音的册这个节点根本不存在。
+   图标与网页版词卡同源：Bootstrap Icons 的 bi-volume-up-fill（实心喇叭 + 三声波），
+   由 SVG 渲染成 72px 透明 PNG 放在主包 images/，比 emoji 稳定（各机型 emoji 字体差异很大）。 */
+.wm-snd {
+  position: absolute;
+  right: 12rpx;
+  top: 50%;
+  margin-top: -18rpx;
+  width: 36rpx;
+  height: 36rpx;
+  opacity: .62;
+  pointer-events: none;
+}
+
+/* 已配对的卡片整体置灰，喇叭跟着淡下去 */
+.wm-card.is-done .wm-snd { opacity: .28; }

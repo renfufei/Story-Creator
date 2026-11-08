@@ -90,6 +90,8 @@ public class InspectController {
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("volumeNumber", v.getVolumeNumber());
                 m.put("title", v.getTitle());
+                // 卷标题为默认值「第N卷」时，前端统一文案会退回故事弧线名
+                m.put("arcName", v.getArcName());
                 m.put("chapterStart", v.getChapterStart());
                 m.put("chapterEnd", v.getChapterEnd());
                 m.put("arcSummary", v.getArcSummary());
@@ -135,7 +137,11 @@ public class InspectController {
                 for (var v : volumes) {
                     if (ch.getChapterNumber() >= v.getChapterStart() && ch.getChapterNumber() <= v.getChapterEnd()) {
                         if (v.getVolumeNumber() != lastVolume) {
+                            // 卷分隔行只在这一卷的第一章出现，前端据此渲染「第N卷 卷标题」；
+                            // 卷号与弧线名必须一起给，否则默认卷标题「第N卷」会把卷号挤掉
+                            m.put("volumeNumber", v.getVolumeNumber());
                             m.put("volumeTitle", v.getTitle());
+                            m.put("arcName", v.getArcName());
                             lastVolume = v.getVolumeNumber();
                         }
                         break;

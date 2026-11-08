@@ -116,8 +116,14 @@ function workflowProofreadingMixin() {
                 return {
                     volumeNumber: vol.volumeNumber,
                     title: vol.title,
+                    // 与写作/润色页同源：卷标题为默认值时由统一文案退回故事弧线名
+                    arcName: vol.arcName,
                     chapterStart: vol.chapterStart,
                     chapterEnd: vol.chapterEnd,
+                    // 计划区间（chapter_outlines）：卷头「(第1-30章)」用它，别用正文侧算出来的 chapterStart/End
+                    plannedStart: vol.plannedStart,
+                    plannedEnd: vol.plannedEnd,
+                    plannedCount: vol.plannedCount,
                     expanded: expanded,
                     chapters: chapters
                 };
@@ -133,7 +139,8 @@ function workflowProofreadingMixin() {
         },
 
         proofreadVolumeSummaryLabel(vol) {
-            const total = vol.chapters.length;
+            // 分母用「本卷应有章数」（计划 vs 实有取大者），否则只写到 4 章时会变成「0/4 已校对」
+            const total = this.volumeTotalCount(vol);
             if (total === 0) return '';
             const done = vol.chapters.filter(ch =>
                 ch.proofreadStatus === 'GENERATED' || ch.proofreadStatus === 'CONFIRMED'

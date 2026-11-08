@@ -106,6 +106,8 @@ function workflowCoreMixin() {
         stepGuidance: d.stepGuidance || '',
         stepGuidanceEdit: '',
         editingGuidance: false,
+        // 创作指导区块是否折叠（用户偏好，跨页/跨项目记在 localStorage 里）
+        guidanceCollapsed: false,
         guidanceLibraryItems: [],
         guidanceLibraryLoading: false,
         reuseFilterByStep: true,
@@ -172,6 +174,10 @@ function workflowCoreMixin() {
                     : (window.__WORKFLOW_DATA__ || {});
                 this.applyBootstrap(boot);
                 this.autoRunConfigExpanded = localStorage.getItem('autoRunConfigExpanded') !== 'false';
+                // 创作指导折叠状态：默认展开，用户点过折叠才记下来
+                try {
+                    this.guidanceCollapsed = localStorage.getItem('wfGuidanceCollapsed') === 'true';
+                } catch (e) { /* 隐私模式读不到 localStorage ⇒ 保持展开 */ }
 
                 this.loadChapterList();
                 this.loadCharacterList();
@@ -481,8 +487,16 @@ function workflowCoreMixin() {
                 return {
                     volumeNumber: vol.volumeNumber,
                     title: vol.title,
+                    // 卷标题常常停在默认值「第N卷」，真正有意义的是大纲生成的故事弧线名；
+                    // 统一文案 SC.volumeLabel 会用它兜底，这里必须原样带过来
+                    arcName: vol.arcName,
                     chapterStart: vol.chapterStart,
                     chapterEnd: vol.chapterEnd,
+                    // 计划区间（chapter_outlines 算出来的）—— 卷头显示「(第1-30章)」必须用它，
+                    // chapterStart/End 是正文侧算的，只写到第 4 章就缩成 1~4
+                    plannedStart: vol.plannedStart,
+                    plannedEnd: vol.plannedEnd,
+                    plannedCount: vol.plannedCount,
                     expanded: expanded,
                     chapters: chapters
                 };
@@ -498,8 +512,60 @@ function workflowCoreMixin() {
             }
         },
 
+        /**
+         * 分卷文案：统一走 SC.volumeLabel（`第N卷 卷标题`）。
+         * 各页「卷头」只调这三个方法，别再各自拼 `'第' + n + '卷'` ——
+         * 拼法一旦分叉，就会出现「第1卷 第1卷」或「卷号整个丢掉」两种毛病。
+         */
+        volumeNo(vol) {
+            return window.SC.volumeNo(vol);
+        },
+
+        volumeTitleOf(vol) {
+            return window.SC.volumeTitle(vol);
+        },
+
+        volumeLabel(vol) {
+            return window.SC.volumeLabel(vol);
+        },
+
+        /**
+         * 本卷「应有」多少章：计划章数（大纲侧 chapter_outlines）与已存在章节数取大者。
+         * 卷头的「n/N 已写」分母必须用它 —— 只用 vol.chapters.length 的话，
+         * 计划 30 章、刚写到第 4 章就会显示成「0/4 已写」。
+         */
+        volumeTotalCount(vol) {
+            const planned = parseInt(vol && vol.plannedCount, 10) || 0;
+            const actual = (vol && vol.chapters) ? vol.chapters.length : 0;
+            return Math.max(planned, actual);
+        },
+
+        /**
+         * 卷头的章节范围文案，如「(第1-30章)」。
+         *
+         * ★ 不能用 chapterStart/chapterEnd 直接显示：那是正文侧（已落库章节）算出来的区间，
+         *   写作过程中只写到第 4 章就退化成 1~4。计划区间来自 chapter_outlines（plannedStart/End）。
+         *   两者取并集：用户手工把某章调到本卷（超出计划区间）时也能显示出来。
+         * 单章卷显示「(第5章)」，没有任何区间信息时返回空串（不显示括号）。
+         */
+        volumeRange(vol) {
+            const a0 = parseInt(vol && vol.chapterStart, 10) || 0;
+            const a1 = parseInt(vol && vol.chapterEnd, 10) || 0;
+            const p0 = parseInt(vol && vol.plannedStart, 10) || 0;
+            const p1 = parseInt(vol && vol.plannedEnd, 10) || 0;
+            let start = 0;
+            let end = 0;
+            if (a0 > 0 && a1 >= a0) { start = a0; end = a1; }
+            if (p0 > 0 && p1 >= p0) {
+                start = (start > 0) ? Math.min(start, p0) : p0;
+                end = (end > 0) ? Math.max(end, p1) : p1;
+            }
+            if (start <= 0 || end < start) return '';
+            return (start === end) ? ('(第' + start + '章)') : ('(第' + start + '-' + end + '章)');
+        },
+
         volumeSummaryLabel(vol) {
-            const total = vol.chapters.length;
+            const total = this.volumeTotalCount(vol);
             if (total === 0) return '';
             if (this.currentStep === 'CHAPTER_WRITING') {
                 const done = vol.chapters.filter(ch => ch.status === 'CONFIRMED').length;
@@ -510,6 +576,25 @@ function workflowCoreMixin() {
                 return done + '/' + total + ' 已润色';
             }
             return total + '章';
+        },
+
+        /**
+         * 折叠 / 展开「创作指导」区块（点标题旁那个三角箭头按钮）。
+         * 折叠后仍保留标题行和右侧的操作按钮，只是把指导正文收起来，
+         * 免得长指导把下面真正要写的正文顶到屏幕外。
+         */
+        toggleGuidance() {
+            this.guidanceCollapsed = !this.guidanceCollapsed;
+            try {
+                localStorage.setItem('wfGuidanceCollapsed', this.guidanceCollapsed ? 'true' : 'false');
+            } catch (e) { /* 隐私模式写不进去，纯 UI 偏好，忽略 */ }
+        },
+
+        /** 点【配置】必然要看到编辑框：先展开再进入编辑态。 */
+        openGuidanceEditor() {
+            this.guidanceCollapsed = false;
+            this.editingGuidance = true;
+            this.stepGuidanceEdit = this.stepGuidance;
         },
 
         saveGuidance() {

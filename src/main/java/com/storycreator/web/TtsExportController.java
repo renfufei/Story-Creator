@@ -228,20 +228,25 @@ public class TtsExportController {
     /**
      * 项目章节列表（供向导「选择章节」与详情「编辑章节」共用）。
      *
-     * <p>额外带上分卷归属（{@code volumeNumber} / {@code volumeTitle}），与分卷管理页同源
-     * （{@link VolumeService#resolveGroups}）；项目没有分卷记录时这两个字段缺省，
+     * <p>额外带上分卷归属（{@code volumeNumber} / {@code volumeTitle} / {@code volumeArcName}），
+     * 与分卷管理页同源（{@link VolumeService#resolveGroups}）；项目没有分卷记录时这些字段缺省，
      * 前端回落到平铺列表 —— 与改造前行为一致。</p>
+     *
+     * <p>{@code volumeArcName} 是给「卷头文案」兜底用的：卷没被改过名时 {@code volumeTitle}
+     * 就是默认的「第N卷」，没有信息量，前端统一文案会退回故事弧线名（见 SC.volumeLabel）。</p>
      */
     @GetMapping("/api/tts-export/projects/{projectId}/chapters")
     @ResponseBody
     public List<Map<String, Object>> getProjectChapters(@PathVariable Long projectId) {
         List<ChapterEntity> chapters = chapterRepository.findByProjectIdOrderByChapterNumber(projectId);
 
-        // 卷号 -> 卷标题；章号 -> 卷号。项目没有分卷记录时两张表都为空。
+        // 卷号 -> 卷标题 / 弧线名；章号 -> 卷号。项目没有分卷记录时三张表都为空。
         Map<Integer, String> titleByVolume = new HashMap<>();
+        Map<Integer, String> arcByVolume = new HashMap<>();
         Map<Integer, Integer> volumeByChapter = new HashMap<>();
         for (VolumeChapterGroup g : volumeService.resolveGroups(projectId)) {
             titleByVolume.put(g.volumeNumber(), g.title() != null ? g.title() : "");
+            arcByVolume.put(g.volumeNumber(), g.arcName() != null ? g.arcName() : "");
             for (int n : g.chapterNumbers()) {
                 volumeByChapter.put(n, g.volumeNumber());
             }
@@ -257,6 +262,7 @@ public class TtsExportController {
                     if (vol != null) {
                         m.put("volumeNumber", vol);
                         m.put("volumeTitle", titleByVolume.getOrDefault(vol, ""));
+                        m.put("volumeArcName", arcByVolume.getOrDefault(vol, ""));
                     }
                     return m;
                 })

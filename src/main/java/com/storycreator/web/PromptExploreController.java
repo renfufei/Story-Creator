@@ -263,6 +263,9 @@ public class PromptExploreController {
         response.put("chaptersPerVolume", chaptersPerVolume);
         // 章节号 -> 卷号：以分卷绑定为准，前端据此给章节大纲归卷（无绑定时回落旧公式）
         response.put("volumeOfChapter", volumeService.volumeNumberByChapter(projectId));
+        // 分卷元数据（卷号 / 卷标题 / 弧线名）：卷下拉需要显示「第N卷 卷标题」，
+        // 只靠卷号拼的话改过名的卷就只剩一个数字
+        response.put("volumes", volumeService.resolveGroupMaps(projectId));
         response.put("outlines", result);
         return ResponseEntity.ok(response);
     }

@@ -59,6 +59,19 @@ public class MiniprogramExporter {
      */
     static final String AUDIO_ROOT = "static/audio/word-match/";
 
+    /* ── 读音走哪一份（2026-11-08 定档：**直接用 32 kbps 原声母版**）───────────────
+       以前为了塞进包体，导小程序要读一份 24/20 kbps 的转码副本（word-match-lite/）。
+       2026-11-08 查清了真正的原因：**音轨里 75% 是静音** —— 九册合计 2194 秒，
+       有声部分只有 545 秒（每个词前面 0.22s、后面 0.6~0.95s 空白都是 edge-tts 带的）。
+
+       于是 `gen_word_audio.py` 改成「裁掉首尾静音 → 前置 0.1s 空白 → 词后留 0.25s」，
+       同一册从 134.7s 降到 83.8s。**省下来的钱足以把码率从 24 kbps 抬回 32 kbps 原声**，
+       而且总包还比之前小。⇒ 不再需要 word-match-lite/，导出直接读 {@link #AUDIO_ROOT}。
+
+       ⚠️ 两个前提都别动：
+         · 别把 lead/hold 调回 0 —— 那是「点读起音贴着点击」和「尾音被掐」的原因；
+         · 别把码率往 24 kbps 以下降 —— 7.5 kbps 那批用户评价「没法听」。 */
+
     /** 分包目录前缀（zip 与小程序内都是 packages/<bookId>/）。 */
     static final String PACK_SUBDIR = "packages";
 
@@ -207,10 +220,55 @@ public class MiniprogramExporter {
         return levels.isEmpty() ? cetWordBank.getLevels(bookId) : levels;
     }
 
+    /**
+     * 读音分包的黑名单前缀：**初中 5 册 + 高中 11 册**不进小程序。
+     *
+     * <p>覆盖范围（2026-10-31 用户口径，两次调整后的最终态）：
+     * <b>小学 8 册 + 专题册</b>带读音（{@code pep-3-1 … pep-6-2} 与 {@code pep-topic}），
+     * 初高中 16 册一律没有读音分包 —— 它们不是被产品砍掉，而是包体装不下（见下表）。
+     *
+     * <p>发布实测（同一个应用、同一套代码，唯一变量是包体）：
+     * <ul>
+     *   <li>小学 8 册 + 专题 → <b>3.80 MB / 9 分包</b> ⇒ 发布成功（两次）</li>
+     *   <li>加初中 5 册 → 9.305 MB / 14 分包 ⇒ 连发 2 次全失败</li>
+     *   <li>再加高中 11 册 → 19.377 MB / 25 分包 ⇒ 连发 3 次全失败</li>
+     * </ul>
+     * 失败信息都是同一句「小程序代码上传失败，请重试：」，冒号后面**空的**
+     * （微信侧 errmsg 没透传），所以不是内容/语法问题（各分包页面逐字节比对只差
+     * 一行 {@code configure('packages/xxx')}，全部 js/json 语法校验通过）。
+     * 官方文档写的是 20 MB（服务商代开发），但实测这条通道到不了那个数。
+     *
+     * <p><b>当前这一版（9 册 / 24 kbps）总包 8.18 MB / 9 分包，已发布成功</b>（2026-10-31 16:0x）。
+     * 但 7.982 MB / 13 分包 是**失败**过的，比 8.18 还小 ⇒ 体积不是唯一变量。
+     * 全部记录（8/9/10/11/12 分包全过、13/14/25 全败）唯一自洽的解释是**分包个数**；
+     * 官方文档对分包个数没有上限，故属未公开的服务端限制，尚未确证。
+     * 扩容优先走「合并分包」（单包 ≤ 2 MB，2 册一包），别硬加分包数。
+     *
+     * <p>⚠️ 这是**产品决策**、不是资源缺失：母版读音 `static/audio/word-match/<册>/`
+     * 仍然完整留在仓库里，网页端照用；只是导出小程序时不打这些分包，
+     * 那些册在小程序里没有读音（词卡上也不会挂喇叭）。
+     *
+     * <p>例外走 {@link #AUDIO_ALLOW}：每加一册都要用一次真实发布验证，
+     * 验过就把它写进白名单（同时也写进 probe 的 JR_ALLOWED 和测试的 AUDIO_BOOKS）。
+     */
+    static final String[] AUDIO_SKIP_PREFIXES = {"pep-7-", "pep-8-", "pep-9-", "pep-h-"};
+
+    /**
+     * 白名单：前缀被跳过、但已用真实发布验证过能装进包内的册。
+     *
+     * <p><b>当前为空</b>：2026-10-31 用户要求小程序只保留（小学 + 专题），此前验证通过的
+     * {@code pep-7-1 / 7-2 / 8-1} 三册（初中）已按产品要求撤出。
+     * 要再加回来，必须重新走一次真实发布验证（每册约 1 MB，一册一验）。
+     */
+    static final Set<String> AUDIO_ALLOW = Set.of();
+
     /** 哪些册已经生成了读音（sprite.m4a 与 sprite.json 都在 classpath 里才算）。 */
     private static Set<String> audioBooks(List<WordMatchBank.BookInfo> books) {
         Set<String> out = new LinkedHashSet<>();
         for (WordMatchBank.BookInfo b : books) {
+            if (skipAudio(b.id())) {
+                continue;
+            }
             if (hasAudio(b.id())) {
                 out.add(b.id());
             }
@@ -218,6 +276,20 @@ public class MiniprogramExporter {
         return out;
     }
 
+    /** 该册是否被产品决策排除在读音分包之外（见 {@link #AUDIO_SKIP_PREFIXES}，白名单优先）。 */
+    static boolean skipAudio(String bookId) {
+        if (AUDIO_ALLOW.contains(bookId)) {
+            return false;
+        }
+        for (String prefix : AUDIO_SKIP_PREFIXES) {
+            if (bookId.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 哪些册能出读音分包：以 **32 kbps 原声母版**为准（与 {@link #readAudio} 同一真相）。 */
     private static boolean hasAudio(String bookId) {
         return exists(AUDIO_ROOT + bookId + "/sprite.m4a")
                 && exists(AUDIO_ROOT + bookId + "/sprite.json");
@@ -313,10 +385,18 @@ public class MiniprogramExporter {
                 + "module.exports = " + text + ";\n");
     }
 
+    /**
+     * 读读音资源，**只读 32 kbps 原声母版**（{@link #AUDIO_ROOT}）。
+     *
+     * <p>缺文件就**报错**——宁可导出失败，也不要静默产出一个没声音或超限的包。
+     * 母版是生成物、不入库，新克隆要先跑 {@code gen_word_audio.py}。
+     */
     private static byte[] readAudio(String bookId, String name) {
-        ClassPathResource resource = new ClassPathResource(AUDIO_ROOT + bookId + "/" + name);
+        String path = AUDIO_ROOT + bookId + "/" + name;
+        ClassPathResource resource = new ClassPathResource(path);
         if (!resource.exists()) {
-            throw new IllegalStateException("读音资源缺失：" + AUDIO_ROOT + bookId + "/" + name);
+            throw new IllegalStateException("读音资源缺失：" + path
+                    + "（先跑 scripts/learn/gen_word_audio.py --sprite 生成母版）");
         }
         try (InputStream in = resource.getInputStream()) {
             return in.readAllBytes();

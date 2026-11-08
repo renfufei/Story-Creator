@@ -22,6 +22,14 @@ spring:
     multipart:
       max-file-size: 50MB
       max-request-size: 50MB
+  # 静态资源（/js /pages）每次都向服务端确认一次（304 即可）。
+  # 本地 jar 里的静态页改一次就换一次内容，浏览器按 Last-Modified 猜出来的缓存期会让它
+  # 继续用旧的 common.js/core.js —— 表现就是「页面明明改了，却只有旧内容」，极难自查。
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true
 
 server:
   port: 8080

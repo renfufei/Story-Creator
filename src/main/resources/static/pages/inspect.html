@@ -143,8 +143,8 @@
                     <template x-for="vol in volumes" :key="vol.volumeNumber">
                         <div class="border rounded p-2 mb-2" style="background:#f8f9fa;">
                             <div class="fw-semibold mb-1" style="font-size:0.9rem;">
-                                <span x-text="'第' + vol.volumeNumber + '卷'"></span>
-                                <span x-show="vol.title" x-text="' — ' + vol.title" class="text-muted"></span>
+                                <!-- 卷弧线标题：统一文案（第N卷 + 卷标题），别再手拼 -->
+                                <span x-text="volumeLabel(vol)"></span>
                                 <small class="text-muted" x-text="'（第' + vol.chapterStart + '-' + vol.chapterEnd + '章）'"></small>
                             </div>
                             <template x-if="vol.arcSummary">
@@ -303,6 +303,11 @@
                     } finally {
                         this.booting = false;
                     }
+                },
+
+                /** 卷弧线标题：「第N卷 卷标题」（统一文案见 common.js 的 SC.volumeLabel） */
+                volumeLabel(vol) {
+                    return SC.volumeLabel(vol);
                 }
             };
         }

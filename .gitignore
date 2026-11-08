@@ -28,3 +28,8 @@ word-match-miniprogram
 # 发布用的单页产物（导出脚本生成，见 scripts/learn/export_word_match_html.mjs）
 publish/
 docs/translation-review/
+# 读音音频是「生成物」，不入库（磁盘 71 MB，全部可由脚本重建）：
+#   母版 32 kbps（网页端用）   python3 scripts/learn/gen_word_audio.py --book <册号> --engine edge --sprite
+#   小程序 24 kbps（分包用）   python3 scripts/learn/make_audio_lite.py --book <册号>
+# ⚠️ 缺文件时的表现：网页端「点了不响」；导出小程序会直接抛「读音资源缺失」而不是静默降级。
+src/main/resources/static/audio/

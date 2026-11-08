@@ -701,7 +701,7 @@ function rankHolds(row, q) {
     console.log('  （本工程的 app.json 没有 subpackages，跳过：这份是加读音之前的旧结构）');
   } else {
     const BOOK = 'pep-3-1';
-    const PLAIN = 'pep-7-1';                     // 初中册，没有读音
+    const PLAIN = 'cet-4';                       // 四级册：至今没有读音（初中高中都有了）
     const subPlay = `packages/${BOOK}/play/play.js`;
     const subIndexPath = path.join(ROOT, `packages/${BOOK}/audio/index.js`);
     const speechPath = path.join(ROOT, 'utils/speech.js');
@@ -714,8 +714,25 @@ function rankHolds(row, q) {
       subRoots.length === audioIds.length
       && audioIds.every(id => subRoots.indexOf(`packages/${id}`) >= 0),
       subRoots.join(',') + ' vs ' + audioIds.join(','));
-    check('序列配对册（pep-topic）也在读音分包里 —— 它以前是唯一没有读音的有序词群',
+    /* 专题册 2026-10-31 15:5x 按用户要求加回来（「24 kbps + 加上专题册」），总包因此到 8.18 MB，
+       高于已知失败点 7.982 MB —— 这是待发布验证的实验档，取舍权在用户。 */
+    check('专题册（pep-topic）在读音分包里 —— 序列配对册也带朗读',
       subRoots.indexOf('packages/pep-topic') >= 0, subRoots.join(','));
+    /* 初高中 16 册（2026-10-30 接入、2026-10-31 起逐册往上试）：19.377 MB / 9.305 MB 两个档位
+       连发 5 次全被微信侧拒（错误详情为空），只有小学 8 + 专题的 3.8 MB 过得了。
+       2026-10-31 下午用户进一步要求「只保留小学朗读」，此前验过的 7-1/7-2/8-1 三册也已撤出。
+       ⇒ 这里用**白名单**而不是全禁：JR_ALLOWED 里的是已经用真实发布验证过、能装进包内的册；
+         不在这张表里的必须在包外。 */
+    const JR_ALLOWED = [];
+    const jrSrIds = ['pep-7-1', 'pep-7-2', 'pep-8-1', 'pep-8-2', 'pep-9-1']
+      .concat(Array.from({ length: 11 }, (_, i) => 'pep-h-' + (i + 1)));
+    const jrBad = jrSrIds.filter(id => JR_ALLOWED.indexOf(id) >= 0
+      ? subRoots.indexOf('packages/' + id) < 0          /* 放行了却缺包 = 点读无声 */
+      : subRoots.indexOf('packages/' + id) >= 0);       /* 没验证过却进包 = 发布必失败 */
+    check('初高中只放行验证过的册（当前 ' + JR_ALLOWED.join(',') + '），其余留在包外',
+      jrBad.length === 0, jrBad.join(',') || '白名单与分包一致');
+    check('四级、六级这版还没有读音（不在分包里，也不算缺漏）',
+      subRoots.indexOf('packages/cet-4') < 0 && subRoots.indexOf('packages/cet-6') < 0);
     check('每个分包都带页面（纯资源目录微信根本不打包，音频会凭空消失）',
       subs.every(s => (s.pages || []).length > 0 && s.pages[0] === 'play/play'));
     check('主包仍是检索页 + 玩法页（没有读音的册走主包这条）',
@@ -792,9 +809,12 @@ function rankHolds(row, q) {
     const a = audios[0];
     check('点英文卡：建实例并把 src 指向本册 sprite',
       !!a && a.src === `/packages/${BOOK}/audio/sprite.m4a`, a && a.src);
-    check('点英文卡：起点 = 索引里该词的起点（不会从整册开头念）',
-      !!a && !!entry && Math.abs(a.startTime - entry[1]) < 1e-6,
-      a && entry ? `${a.startTime} vs ${entry[1]}` : '找不到词');
+    /* 起点应该是「词起点 - SEEK_GUARD」，不是词起点本身：真机 startTime 会偏晚，
+       留 0.15s 余量才不会切掉词首（见 speech.js 里 SEEK_GUARD 的注释）。 */
+    const expectFrom = (e) => Math.max(0, e[1] - 0.15);
+    check('点英文卡：起点 = 索引起点提前 SEEK_GUARD(0.15s)（真机 seek 偏晚也不切词首）',
+      !!a && !!entry && Math.abs(a.startTime - expectFrom(entry)) < 1e-6,
+      a && entry ? `${a.startTime} vs 期望 ${expectFrom(entry)}（页面上是 ${entry[1]}）` : '找不到词');
     check('点一次英文卡只播一次', !!a && a.plays === 1, a && a.plays);
 
     /* ---- E6 连点第二个词：换全新实例、旧的当场销毁（体验版 bug：念一半掐断重念 /
@@ -807,9 +827,9 @@ function rankHolds(row, q) {
       check('连点第二个词：换一个全新实例（不给旧实例的交错命令留土壤）',
         a2 !== a && audios.length === 2, `${audios.length} 个实例`);
       check('……旧实例当场销毁（两个声音绝无可能重叠）', a.destroyed === true, `destroyed=${a.destroyed}`);
-      check('……新实例起点 = 第二个词的起点',
-        !!a2 && Math.abs(a2.startTime - entry2[1]) < 1e-6,
-        a2 && `${a2.startTime} vs ${entry2[1]}`);
+      check('……新实例起点 = 第二个词起点提前 SEEK_GUARD',
+        !!a2 && Math.abs(a2.startTime - expectFrom(entry2)) < 1e-6,
+        a2 && `${a2.startTime} vs 期望 ${expectFrom(entry2)}`);
       check('……新实例一次 play（不重播、不补播）', !!a2 && a2.plays === 1, a2 && a2.plays);
     }
 
@@ -844,7 +864,12 @@ function rankHolds(row, q) {
        两种 currentTime 口径都要停、seek 之后还要停、currentTime 卡死也要停。 */
     speech2.stop();
     intervals.clear();
-    const longWord = (meta.words || []).filter(w => (w[2] - w[1]) > 1.2)[0];
+    /* ① ② 共用这个词。**必须挑「起点 < DRIFT(0.5s)」的**：② 模拟「currentTime 从播放起点算」,
+       喂进去的是个位数很小的时间值，若词起点在 8 秒处，第一拍就会走进「startTime 没生效」的
+       纠偏分支（连续两拍确认后 seek），判定顺序整个错位。
+       2026-11-08 静音裁剪后词长普遍降到 0.6~1.5s，按「最长」挑会挑到 sprite 中段的词组，故改按起点挑。 */
+    const longWord = (meta.words || []).filter(w => w[1] < 0.5 && (w[2] - w[1]) > 0.6)[0]
+        || (meta.words || []).filter(w => (w[2] - w[1]) > 1.2)[0];
     const lateWord = (meta.words || []).find(w => w[1] > 1 && (w[2] - w[1]) > 0.5);
     check('本册有可用于判停测试的词（否则下面几条无意义）', !!longWord && !!lateWord);
 
@@ -1163,9 +1188,9 @@ function rankHolds(row, q) {
     check('旧册实例已销毁（播放位置跟着一起丢掉）', !!oldA && oldA.destroyed === true);
     check('新实例的 src 指向新册的 sprite',
       !!newA && newA.src === '/packages/pep-3-2/audio/sprite.m4a', newA && newA.src);
-    check('新实例的起点 = 新册索引里该词的起点（从头念，不是接着上一次的位置）',
-      !!newA && Math.abs(newA.startTime - w32[1]) < 1e-6,
-      newA && `${newA.startTime} vs ${w32[1]}`);
+    check('新实例的起点 = 新册索引里该词的起点提前 SEEK_GUARD（从头念，不是接着上一次的位置）',
+      !!newA && Math.abs(newA.startTime - Math.max(0, w32[1] - 0.15)) < 1e-6,
+      newA && `${newA.startTime} vs 期望 ${Math.max(0, w32[1] - 0.15)}（页面上是 ${w32[1]}）`);
 
     /* ③ 同一册内连点：也换新实例。旧模型「复用同一实例不重复解码」在真机上换来的是
        stop / startTime / play 三条命令异步交错 —— 上一次的 stop 排到本次 play 之后
@@ -1178,9 +1203,9 @@ function rankHolds(row, q) {
       audios.length === cntBefore + 1 && w32bA !== newA, `${cntBefore} → ${audios.length}`);
     check('……上一个实例当场销毁（两个声音绝无可能重叠）',
       newA.destroyed === true, `destroyed=${newA.destroyed}`);
-    check('……新实例的起点 = 第二个词的起点',
-      !!w32bA && Math.abs(w32bA.startTime - w32b[1]) < 1e-6,
-      w32bA && `${w32bA.startTime} vs ${w32b[1]}`);
+    check('……新实例的起点 = 第二个词起点提前 SEEK_GUARD',
+      !!w32bA && Math.abs(w32bA.startTime - Math.max(0, w32b[1] - 0.15)) < 1e-6,
+      w32bA && `${w32bA.startTime} vs 期望 ${Math.max(0, w32b[1] - 0.15)}`);
 
     /* ④ 旧页卸载不能碰新页正在用的实例：redirect 时新旧页先后并无保证 */
     pOld.onUnload();                       // 3 上 的老页面此刻才卸载，配置已经是 3 下

@@ -122,6 +122,11 @@ function inspectChapter() {
             const div = document.createElement('div');
             div.textContent = str;
             return div.innerHTML;
+        },
+
+        /** 侧边目录的卷分隔行：「第N卷 卷标题」（统一文案见 common.js 的 SC.volumeLabel） */
+        volumeLabel(ch) {
+            return SC.volumeLabel(ch);
         }
     };
 }

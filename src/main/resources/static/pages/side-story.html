@@ -170,7 +170,8 @@
                 </div>
                 <div class="col-md-3 mb-2">
                     <small class="text-muted">关联卷</small>
-                    <div x-text="infoAttachedVolume ? '第' + infoAttachedVolume + '卷' : '未关联'"></div>
+                    <!-- 番外只存了卷号，卷标题要回 volumes 里查（统一文案 SC.volumeLabel） -->
+                    <div x-text="infoAttachedVolume ? volumeLabelOf(infoAttachedVolume) : '未关联'"></div>
                 </div>
             </div>
             <div x-show="infoDescription">
@@ -211,7 +212,7 @@
                             <select class="form-select" x-model="infoEditForm.attachedVolume">
                                 <option :value="null">-- 不关联 --</option>
                                 <template x-for="v in volumes" :key="v.volumeNumber"><option :value="v.volumeNumber"
-                                        x-text="'第' + v.volumeNumber + '卷 ' + (v.title || '') + (v.arcName != null ? ' [' + v.arcName + ']' : '')">
+                                        x-text="volumeLabel(v)">
                                 </option></template>
                             </select>
                         </div>
@@ -1098,6 +1099,16 @@ function sideStoryWorkflow() {
                 const el = this.$refs.autoRunStreamBody;
                 if (el) el.scrollTop = el.scrollHeight;
             });
+        },
+
+        /** 分卷下拉 / 关联卷文案：「第N卷 卷标题」（统一文案见 common.js 的 SC.volumeLabel） */
+        volumeLabel(v) {
+            return SC.volumeLabel(v);
+        },
+
+        /** 只有卷号（番外的 attachedVolume）时按卷号查文案，查不到就退回「第N卷」 */
+        volumeLabelOf(volumeNumber) {
+            return SC.volumeLabelOf(this.volumes, volumeNumber);
         }
     };
 }

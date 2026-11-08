@@ -100,6 +100,9 @@ public class ReaderApiController {
             Map<String, Object> vm = new LinkedHashMap<>();
             vm.put("volumeNumber", v.getVolumeNumber());
             vm.put("title", v.getTitle() != null ? v.getTitle() : "");
+            // 卷标题没被改过时就是默认的「第N卷」，没有信息量；
+            // 目录卷头文案（SC.volumeLabel）会退回故事弧线名，所以必须一起下发
+            vm.put("arcName", v.getArcName() != null ? v.getArcName() : "");
             vm.put("chapterStart", numbers.isEmpty() ? v.getChapterStart() : numbers.get(0));
             vm.put("chapterEnd", numbers.isEmpty() ? v.getChapterEnd() : numbers.get(numbers.size() - 1));
             vm.put("chapterNumbers", numbers);

@@ -4,6 +4,7 @@
  * 提供：
  *   SC.api      —— Ajax 客户端（GET/POST/PUT/DELETE，自动 JSON 编解码与错误提示）
  *   SC.fmt      —— 格式化工具（时间、字数、字数区间）
+ *   SC.volumeLabel —— 分卷展示文案（第N卷 卷标题），全站唯一口径，别再各写一份拼接
  *   SC.escape   —— HTML 转义（所有动态文本渲染前必须调用，防 XSS / 破版）
  *   SC.toast    —— 轻提示
  *   SC.confirm  —— 确认对话框（Promise）
@@ -103,6 +104,101 @@
             len = len || 80;
             return s.length > len ? s.substring(0, len) + '…' : s;
         }
+    };
+
+    /* ============================ 分卷文案 ============================ */
+
+    /**
+     * 分卷展示文案的**唯一口径**：`第N卷 卷标题`。
+     *
+     * <h3>为什么需要一个统一函数</h3>
+     * `volume_outlines.title` 在卷没被改过名时**本身就是「第N卷」**（见 VolumeService#createVolume
+     * 的默认值），于是老代码各写各的，同一条数据被渲染成三种样子：
+     * <ul>
+     *   <li>`'第' + n + '卷' + ' ' + title` ⇒ 默认卷变成「第1卷 第1卷」（重复）</li>
+     *   <li>只渲染 `title` ⇒ 改过名的卷变成「黑风淫薮」（卷号丢了，看不出是第几卷）</li>
+     *   <li>只渲染 `'第' + n + '卷'` ⇒ 改过名的卷标题丢了</li>
+     * </ul>
+     *
+     * <h3>规则</h3>
+     * <ol>
+     *   <li>卷号固定输出「第N卷」（N 来自 volumeNumber）</li>
+     *   <li>标题先去掉与卷号重复的前缀（「第1卷」「第1卷：」「第1卷 ·」都剥掉）</li>
+     *   <li>剥完没内容 ⇒ 退回故事弧线名 `arcName`（AI 生成的大纲里卷标题常常就是弧线名，
+     *       而 title 还停在默认值，这是存量数据里最常见的情况）</li>
+     *   <li>两者都没有 ⇒ 只留「第N卷」，不堆空格</li>
+     * </ol>
+     *
+     * @example SC.volumeLabel({volumeNumber: 1, title: '第1卷', arcName: '黑风淫薮'}) // ⇒ 第1卷 黑风淫薮
+     * @example SC.volumeLabel({volumeNumber: 2, title: '大闹皇宫与桃李山决战'})       // ⇒ 第2卷 大闹皇宫与桃李山决战
+     * @example SC.volumeLabel(3)                                                    // ⇒ 第3卷
+     */
+
+    /** 标题里跟在卷号后面的分隔符（「第1卷：风起」「第1卷 · 风起」「第1卷-风起」） */
+    var VOLUME_TITLE_SEP = /^[\s:：·・\-—－|｜]+/;
+
+    /** 取卷号：兼容 {volumeNumber} / {volume} / 裸数字；非法值返回 0 */
+    function volumeNumberOf(vol) {
+        if (vol === null || vol === undefined) return 0;
+        // 老数据没有分卷记录时，前端会造一个「全部章节」的假分组（大纲页 legacy 标记）：
+        // 它压根不是第几卷，套上「第N卷」只会误导，所以按「无卷号」处理
+        if (typeof vol === 'object' && vol.legacy) return 0;
+        var raw = (typeof vol === 'object')
+            ? (vol.volumeNumber !== undefined && vol.volumeNumber !== null ? vol.volumeNumber : vol.volume)
+            : vol;
+        var n = parseInt(raw, 10);
+        return (n > 0) ? n : 0;
+    }
+
+    /** 卷号文案：'第N卷'；没有合法卷号时返回 ''（供「不需要卷号」的场景复用） */
+    SC.volumeNo = function (vol) {
+        var n = volumeNumberOf(vol);
+        return n > 0 ? ('第' + n + '卷') : '';
+    };
+
+    /**
+     * 只取「卷标题」部分（已去掉与卷号重复的前缀）。
+     * 供「粗体卷号 + 灰字标题」这种两段式排版使用，与 {@link SC.volumeLabel} 同源。
+     */
+    SC.volumeTitle = function (vol) {
+        if (vol === null || vol === undefined || typeof vol !== 'object') return '';
+        var n = volumeNumberOf(vol);
+        // 候选按优先级排：卷标题（可能是默认值）→ 接口另起的名字 → 故事弧线名
+        var candidates = [vol.title, vol.volumeTitle, vol.arcName];
+        for (var i = 0; i < candidates.length; i++) {
+            var s = (candidates[i] === null || candidates[i] === undefined) ? '' : String(candidates[i]).trim();
+            if (!s) continue;
+            // 剥掉「第N卷」前缀：先按本卷卷号剥，再无条件兜底剥一次任意卷号
+            // （卷被重排过 / 数据串号时，标题里带的是别的卷号，也不能留在文案里重复）
+            if (n > 0) s = s.replace(new RegExp('^第\\s*' + n + '\\s*卷'), '');
+            s = s.replace(/^第\s*\d+\s*卷/, '');
+            s = s.replace(VOLUME_TITLE_SEP, '').replace(VOLUME_TITLE_SEP, '').trim();
+            if (s) return s;
+        }
+        return '';
+    };
+
+    /** 完整文案：'第N卷 卷标题'（标题为空时只有 '第N卷'） */
+    SC.volumeLabel = function (vol) {
+        var no = SC.volumeNo(vol);
+        var title = SC.volumeTitle(vol);
+        if (!no) return title;          // 没有卷号（例如老数据的「全部章节」分组）就只显示标题
+        return title ? (no + ' ' + title) : no;
+    };
+
+    /**
+     * 只有卷号、没有卷对象时的查表版本：`SC.volumeLabelOf(volumes, 2)`。
+     * 用在番外的「关联卷」这类只存了 volumeNumber 的地方。
+     */
+    SC.volumeLabelOf = function (volumes, volumeNumber) {
+        var n = parseInt(volumeNumber, 10);
+        if (!(n > 0)) return '';
+        if (volumes && volumes.length) {
+            for (var i = 0; i < volumes.length; i++) {
+                if (volumeNumberOf(volumes[i]) === n) return SC.volumeLabel(volumes[i]);
+            }
+        }
+        return '第' + n + '卷';
     };
 
     /* ============================ Toast ============================ */

@@ -149,7 +149,7 @@ window.loadPromptExploreData = function () {
                         <select class="form-select form-select-sm" x-model="selectedVolume" @change="chapterNumber = ''">
                             <option value="">-- 选择卷 --</option>
                             <template x-for="v in volumes" :key="v">
-                                <option :value="v" x-text="'第' + v + '卷'"></option>
+                                <option :value="v" x-text="volumeLabel(v)"></option>
                             </template>
                         </select>
                     </div>
@@ -325,6 +325,8 @@ window.loadPromptExploreData = function () {
             chapterOutlines: [],
             // 章节号 -> 卷号（后端按分卷绑定给出；为空时前端回落旧公式）
             volumeOfChapter: {},
+            // 分卷元数据（卷号 / 卷标题 / 弧线名），卷下拉显示「第N卷 卷标题」用
+            volumeGroups: [],
             chaptersPerVolume: 10,
             selectedVolume: '',
             characters: [],
@@ -393,6 +395,14 @@ window.loadPromptExploreData = function () {
                 this.chapterOutlines.forEach(o => { set.add(self.volumeOfOutline(o)); });
                 return Array.from(set).sort((a, b) => a - b);
             },
+            /**
+             * 卷下拉文案：统一走 SC.volumeLabel（第N卷 卷标题）。
+             * 这里只有卷号，卷标题/弧线名从 volumeGroups 里查；查不到就只显示「第N卷」。
+             */
+            volumeLabel(v) {
+                var g = (this.volumeGroups || []).find(x => x.volumeNumber === v);
+                return SC.volumeLabel(g || { volumeNumber: v });
+            },
             get filteredOutlines() {
                 if (!this.selectedVolume) return [];
                 var sv = parseInt(this.selectedVolume);
@@ -456,6 +466,7 @@ window.loadPromptExploreData = function () {
                     .then(data => {
                         this.chapterOutlines = data.outlines || [];
                         this.volumeOfChapter = data.volumeOfChapter || {};
+                        this.volumeGroups = data.volumes || [];
                         this.chaptersPerVolume = data.chaptersPerVolume || 10;
                     });
                 fetch('/prompts/explore/characters?projectId=' + this.projectId)

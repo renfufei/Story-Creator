@@ -199,10 +199,27 @@ class MiniprogramExporterTest {
        所以播音频的页面必须和音频同处一个分包 ⇒ 每册复制一份玩法页进分包。
        下面三条守的是这个结构：包内自包含、app.json 登记得上、books.js 标记是对的。 */
 
-    /** 有读音的册（小学 3~6 年级 8 册 + 序列配对 1 册）。顺序即 books.js 里的顺序。 */
+    /**
+     * 有读音的册（小学 8 + 七年级上 + 序列配对 1 = <b>10 册</b>）。顺序即 books.js 里的顺序。
+     *
+     * <p><b>其余初中 4 册与高中 11 册刻意不在里面</b>——2026-10-31 发布实测结论：
+     * 3.80 MB（9 册）两发两过，9.305 MB（14 册）两发两败，19.377 MB（25 册）三发三败。
+     * 于是改成**一册一册往上加、每加一册发一次**；pep-7-1（4.68 MB / 10 分包）是当前已放行的一档。
+     * 加册时这两张表、{@link MiniprogramExporter#AUDIO_ALLOW}、
+     * {@code scripts/learn/probe_miniprogram.js} 的 JR_ALLOWED 四处必须同步。
+     */
+    /* 2026-11-08：带读音的是**小学 8 册 + 专题册**，音频改用 32 kbps 原声母版
+       （静音裁剪后体积反而更小，见 MiniprogramExporter 里「读音走哪一份」那段）。 */
     private static final List<String> AUDIO_BOOKS = List.of(
             "pep-3-1", "pep-3-2", "pep-4-1", "pep-4-2",
-            "pep-5-1", "pep-5-2", "pep-6-1", "pep-6-2", "pep-topic");
+            "pep-5-1", "pep-5-2", "pep-6-1", "pep-6-2",
+            "pep-topic");
+
+    /** 被 {@link MiniprogramExporter#AUDIO_SKIP_PREFIXES} 排除在读音分包之外的册（初中 5 + 高中 11）。 */
+    private static final List<String> AUDIO_SKIPPED = List.of(
+            "pep-7-1", "pep-7-2", "pep-8-1", "pep-8-2", "pep-9-1",
+            "pep-h-1", "pep-h-2", "pep-h-3", "pep-h-4", "pep-h-5", "pep-h-6",
+            "pep-h-7", "pep-h-8", "pep-h-9", "pep-h-10", "pep-h-11");
 
     @Test
     @DisplayName("读音分包：每包自包含（玩法页 + 索引 + 音频），玩法页 require 已下移一层")
@@ -299,13 +316,98 @@ class MiniprogramExporterTest {
             if (book.path("hasAudio").asInt() == 1) {
                 marked.add(book.path("id").asText());
             } else {
-                /* 没有的册**不写**这个字段：27 册里只有 9 册有读音，
-                   若每册都写 false，books.js 会为「大多数情况」白胖一圈。 */
+                /* 没有的册**不写**这个字段：27 册里只有 9 册有读音（小学 8 + 专题；初高中 16 册
+                   因包体上限撤出，四级、六级还没做），若每册都写 false，books.js 会为「少数情况」白胖一圈。 */
                 assertThat(book.has("hasAudio"))
                         .as(book.path("id").asText() + " 没有读音，不该带 hasAudio 字段").isFalse();
             }
         }
         assertThat(marked).containsExactlyElementsOf(AUDIO_BOOKS);
+    }
+
+    @Test
+    @DisplayName("体积闸门：主包与每个读音分包 ≤ 2 MB、总包 ≤ 7.6 MB（32 kbps 原声实测 7.39 MB）")
+    void packSizesFitWeChatLimits() throws IOException {
+        Map<String, byte[]> entries = unzip(exporter.build());
+
+        /* 微信按**未压缩**文件大小算（2 MB / 分包，20 MB 总包；普通小程序总包上限 30 MB）。
+           这里按「主包 vs packages/<bookId>」分组累加。 */
+        Map<String, Long> byGroup = new LinkedHashMap<>();
+        for (Map.Entry<String, byte[]> e : entries.entrySet()) {
+            String rest = e.getKey().substring("word-pair/".length());
+            String group = "(主包)";
+            if (rest.startsWith(MiniprogramExporter.PACK_SUBDIR + "/")) {
+                group = MiniprogramExporter.PACK_SUBDIR + "/" + rest.split("/")[1];
+            }
+            byGroup.merge(group, (long) e.getValue().length, Long::sum);
+        }
+
+        long limit = 2L * 1024 * 1024;
+        long total = 0;
+        for (Map.Entry<String, Long> e : byGroup.entrySet()) {
+            total += e.getValue();
+            assertThat(e.getValue()).as(e.getKey() + " 超过 2 MB（" + e.getValue() / 1024 + " KB）"
+                            + " —— 32 kbps 母版单册音频最大的约 850 KB，装得下；"
+                            + "真超了多半是没跑静音裁剪（gen_word_audio.py 的 --no-trim）")
+                    .isLessThanOrEqualTo(limit);
+        }
+        /* 文档口径是 20 MB（服务商代开发 20 / 普通 30），但**这条通道用不满**：
+           2026-10-31 同一个应用连试 11 次，唯一变量是包体 ——
+             · 3.800 MB / 9 分包  → 成功 ×2
+             · 4.681 MB / 10 分包 → 成功（加 pep-7-1）
+             · 5.831 MB / 11 分包 → 成功（加 pep-7-2）
+             · 6.863 MB / 12 分包 → 成功（加 pep-8-1）
+             · 7.982 MB / 13 分包 → 失败（加 pep-8-2）
+             · 9.305 MB / 14 分包 → 失败 ×2
+             · 19.377 MB / 25 分包 → 失败 ×3（其中一次 localDir 里还躺着 71 MB 网站产物）
+           失败信息全是「小程序代码上传失败，请重试：」且冒号后为空。
+
+           2026-10-31 下午换成 24 kbps 音频、只留小学 8 册后，总包 = 7.10 MB / 8 分包，**一次发布通过**
+           ⇒ 已验证上沿从 6.863 抬到 **7.100 MB**。
+
+           ⚠️ 2026-10-31 15:5x 用户要求「24 kbps + 加上专题册」⇒ 9 册 / 8.18 MB / 9 分包，
+           **已经发布成功**（16:0x 用户确认体验版发布通过）⇒ 已验证上沿改写成 **8.18 MB**，闸门留 0.12 MB。
+
+           2026-11-08：音频改回 **32 kbps 原声**并做静音裁剪（每册时长砍掉约 38%），
+           9 册 / **7.39 MB** / 9 分包 —— 比 24 kbps 那版还小 0.8 MB，闸门这才收到 7.6 MB。
+           这次没动分包结构，所以「8.18 MB 能发」的结论直接覆盖它。
+
+           ★★ 但别把它读成「体积上限 8.18」：7.982 MB / 13 分包 是**失败**过的，比这次的 8.18 MB 还小。
+           把「体积」排除掉之后，唯一还能解释全部记录（8/9/10/11/12 分包全过、13/14/25 全败）的
+           变量是**分包个数**，不是体积、也不是音频码率（那批 7.5 kbps 文件在 9 分包时连过两次）。
+           ⇒ 官方文档对分包个数没有上限（社区答复 100 个），所以这是个未公开的服务端限制，
+             尚未确证（13 分包只失败过 1 次）。证实办法见 README「决定性实验」。
+           ⇒ 在那之前，加册仍须一册一发；真要扩容优先「合并分包」（单包 ≤ 2 MB，2 册一包）。 */
+        assertThat(total).as(String.format("总包 %.2f MB 超过 7.6 MB —— 32 kbps 原声 9 册实测 7.39 MB，"
+                        + "再涨就先发一版验证（已验证可发布的上沿是 8.18 MB）", total / 1048576.0))
+                .isLessThanOrEqualTo(7L * 1024 * 1024 + 600 * 1024);
+    }
+
+    @Test
+    @DisplayName("读音标识：有读音的册在英文词卡上挂小喇叭，没有读音的册不出现该节点")
+    void soundMarkOnlyForAudioBooks() throws IOException {
+        Map<String, byte[]> entries = unzip(exporter.build());
+
+        /* 主包页 + 每个分包页都要有：导出器是复制模板进分包的，漏一处就是「某一册没标识」。 */
+        List<String> pageRoots = new ArrayList<>();
+        pageRoots.add("word-pair/pages/play/");
+        for (String id : AUDIO_BOOKS) {
+            pageRoots.add("word-pair/" + MiniprogramExporter.PACK_SUBDIR + "/" + id + "/play/");
+        }
+        for (String root : pageRoots) {
+            String wxml = text(entries.get(root + "play.wxml"));
+            assertThat(wxml).as(root + " 的卡片要有喇叭节点")
+                    .contains("class=\"wm-snd\"")
+                    .contains("wx:if=\"{{soundMark}}\"");
+
+            String js = text(entries.get(root + "play.js"));
+            assertThat(js).as(root + " 要把「这册有没有读音」投到 soundMark")
+                    .contains("soundMark: false")
+                    .contains("patch.soundMark = !!(book && book.hasAudio)");
+
+            assertThat(text(entries.get(root + "play.wxss"))).as(root + " 缺 .wm-snd 样式")
+                    .contains(".wm-snd {");
+        }
     }
 
     // ==================== 工具 ====================

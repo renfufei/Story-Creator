@@ -945,8 +945,14 @@ function ttsExportApp() {
                 g.chapters.push(ch);
             }
             for (const g of out) {
-                const titled = g.chapters.find(c => c.volumeTitle && String(c.volumeTitle).trim());
-                g.label = titled ? String(titled.volumeTitle).trim() : ('第' + g.volume + '卷');
+                // 卷头统一文案：第N卷 + 卷标题（标题只是默认值「第N卷」时自动退回故事弧线名）。
+                // 原来只取 volumeTitle，默认卷标题会把卷号挤掉，改过名的卷又丢了卷号。
+                const sample = g.chapters.find(c => c.volumeTitle || c.volumeArcName) || {};
+                g.label = SC.volumeLabel({
+                    volumeNumber: g.volume,
+                    title: sample.volumeTitle,
+                    arcName: sample.volumeArcName
+                });
             }
             return out;
         },

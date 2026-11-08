@@ -231,13 +231,19 @@
             <!-- Step Guidance Section -->
             <div class="mb-3 border rounded p-2 bg-light">
                 <div class="d-flex justify-content-between align-items-center">
-                    <small class="text-muted fw-bold">
+                    <button type="button"
+                            class="btn btn-link btn-sm p-0 text-decoration-none text-muted fw-bold"
+                            @click="toggleGuidance()"
+                            :aria-expanded="(!guidanceCollapsed).toString()"
+                            :title="guidanceCollapsed ? '展开创作指导' : '折叠创作指导'">
+                        <i class="bi" :class="guidanceCollapsed ? 'bi-caret-right-fill' : 'bi-caret-down-fill'" style="font-size:0.7rem;"></i>
                         <i class="bi bi-compass"></i> 创作指导
                         <span x-show="stepGuidance && !editingGuidance" class="ms-1 text-success"><i class="bi bi-check-circle-fill"></i></span>
-                    </small>
+                        <span class="ms-1 fw-normal small" x-text="guidanceCollapsed ? '展开' : '折叠'"></span>
+                    </button>
                     <div x-show="!editingGuidance" class="btn-group">
                         <button class="btn btn-sm btn-outline-secondary"
-                                @click="editingGuidance = true; stepGuidanceEdit = stepGuidance"
+                                @click="openGuidanceEditor()"
                                 :disabled="fullAutoRunning">
                             <i class="bi bi-pencil"></i> 配置
                         </button>
@@ -253,18 +259,21 @@
                         </button>
                     </div>
                 </div>
-                <div x-show="!editingGuidance && stepGuidance" class="mt-1">
-                    <small class="text-muted" style="white-space: pre-line;" x-text="stepGuidance"></small>
-                </div>
-                <div x-show="!editingGuidance && !stepGuidance" class="mt-1">
-                    <small class="text-muted fst-italic">未设置（可配置风格偏好、写作要求等指导信息）</small>
-                </div>
-                <div x-show="editingGuidance" class="mt-2">
-                    <textarea class="form-control form-control-sm" rows="3" x-model="stepGuidanceEdit"
-                              placeholder="输入创作指导信息，例如：文风要求、情节偏好、禁忌内容等..."></textarea>
-                    <div class="d-flex justify-content-end gap-1 mt-1">
-                        <button class="btn btn-sm btn-outline-secondary" @click="editingGuidance = false"><i class="bi bi-x-lg"></i> 取消</button>
-                        <button class="btn btn-sm btn-primary" @click="saveGuidance()"><i class="bi bi-check-lg"></i> 保存配置</button>
+                <!-- 折叠只收起正文/编辑框，标题行的操作按钮仍可用（点【配置】会自动展开） -->
+                <div x-show="!guidanceCollapsed">
+                    <div x-show="!editingGuidance && stepGuidance" class="mt-1">
+                        <small class="text-muted" style="white-space: pre-line;" x-text="stepGuidance"></small>
+                    </div>
+                    <div x-show="!editingGuidance && !stepGuidance" class="mt-1">
+                        <small class="text-muted fst-italic">未设置（可配置风格偏好、写作要求等指导信息）</small>
+                    </div>
+                    <div x-show="editingGuidance" class="mt-2">
+                        <textarea class="form-control form-control-sm" rows="3" x-model="stepGuidanceEdit"
+                                  placeholder="输入创作指导信息，例如：文风要求、情节偏好、禁忌内容等..."></textarea>
+                        <div class="d-flex justify-content-end gap-1 mt-1">
+                            <button class="btn btn-sm btn-outline-secondary" @click="editingGuidance = false"><i class="bi bi-x-lg"></i> 取消</button>
+                            <button class="btn btn-sm btn-primary" @click="saveGuidance()"><i class="bi bi-check-lg"></i> 保存配置</button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -361,9 +370,11 @@
                                     <button class="accordion-button" :class="!vol.expanded ? 'collapsed' : ''" type="button"
                                             @click="vol.expanded = !vol.expanded">
                                         <span>
-                                            <strong x-text="'第' + vol.volumeNumber + '卷'"></strong>
-                                            <span x-show="vol.arcName" x-text="' · ' + vol.arcName" class="ms-1 text-muted"></span>
-                                            <small class="text-muted ms-2" x-text="'(第' + vol.chapterStart + '-' + vol.chapterEnd + '章)'"></small>
+                                            <!-- 卷头统一文案：粗体「第N卷」+ 灰字卷标题（标题停在默认值时自动退回故事弧线名） -->
+                                            <strong x-text="volumeNo(vol)"></strong>
+                                            <span x-show="volumeTitleOf(vol)" x-text="volumeTitleOf(vol)"
+                                                  :class="volumeNo(vol) ? 'ms-1 text-muted' : 'fw-semibold'"></span>
+                                            <small class="text-muted ms-2" x-text="volumeRange(vol)"></small>
                                         </span>
                                         <span x-show="vol.chapters && vol.chapters.length > 0" class="badge bg-secondary ms-2" x-text="vol.chapters.length + '章'"></span>
                                     </button>
@@ -976,9 +987,11 @@
                                 <button class="accordion-button" :class="{'collapsed': !vol.expanded}" type="button"
                                         @click="vol.expanded = !vol.expanded">
                                     <span>
-                                        <strong x-text="'第' + vol.volumeNumber + '卷'"></strong>
-                                        <span x-show="vol.arcName" x-text="' · ' + vol.arcName" class="ms-1 text-muted"></span>
-                                        <small class="text-muted ms-2" x-text="'(第' + vol.chapterStart + '-' + vol.chapterEnd + '章)'"></small>
+                                        <!-- 卷头统一文案：粗体「第N卷」+ 灰字卷标题（标题停在默认值时自动退回故事弧线名） -->
+                                        <strong x-text="volumeNo(vol)"></strong>
+                                        <span x-show="volumeTitleOf(vol)" x-text="volumeTitleOf(vol)"
+                                              :class="volumeNo(vol) ? 'ms-1 text-muted' : 'fw-semibold'"></span>
+                                        <small class="text-muted ms-2" x-text="volumeRange(vol)"></small>
                                         <span class="badge bg-info ms-2" x-text="proofreadVolumeSummaryLabel(vol)"></span>
                                     </span>
                                 </button>
@@ -1255,9 +1268,11 @@
                                 <button class="accordion-button" :class="{'collapsed': !vol.expanded}" type="button"
                                         @click="vol.expanded = !vol.expanded">
                                     <span>
-                                        <strong x-text="'第' + vol.volumeNumber + '卷'"></strong>
-                                        <span x-show="vol.arcName" x-text="' · ' + vol.arcName" class="ms-1 text-muted"></span>
-                                        <small class="text-muted ms-2" x-text="'(第' + vol.chapterStart + '-' + vol.chapterEnd + '章)'"></small>
+                                        <!-- 卷头统一文案：粗体「第N卷」+ 灰字卷标题（标题停在默认值时自动退回故事弧线名） -->
+                                        <strong x-text="volumeNo(vol)"></strong>
+                                        <span x-show="volumeTitleOf(vol)" x-text="volumeTitleOf(vol)"
+                                              :class="volumeNo(vol) ? 'ms-1 text-muted' : 'fw-semibold'"></span>
+                                        <small class="text-muted ms-2" x-text="volumeRange(vol)"></small>
                                         <span class="badge bg-info ms-2" x-text="volumeSummaryLabel(vol)"></span>
                                     </span>
                                 </button>

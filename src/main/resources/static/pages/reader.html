@@ -325,6 +325,54 @@
             white-space: nowrap;
             margin-left: 2px;   /* 和【停止】拉开一点，6px 的 flex gap 贴得太紧 */
         }
+        /* ===== 系统朗读（本地 TTS）===== */
+        /* 正在朗读的那一句：整句底色，像荧光笔扫过。
+           注意用 box-shadow 代替 padding —— padding 会让文字在朗读时左右抖动（重排），
+           而 inline 元素的 box-shadow 只画不占位。 */
+        .tts-sent-active {
+            background: #fff3bf;
+            box-shadow: 0 0 0 2px #fff3bf;
+            border-radius: 2px;
+            transition: background-color 0.15s ease;
+        }
+        body.reader-dark .reader-main .tts-sent-active {
+            background: #5c4b1f;
+            box-shadow: 0 0 0 2px #5c4b1f;
+            color: #f1e9d2;
+        }
+        /* 引擎切换：两枚小胶囊，选中态实色，比 select 少一次点击 */
+        .tts-engine {
+            display: inline-flex;
+            border: 1px solid #ced4da;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        .tts-engine button {
+            border: 0;
+            background: transparent;
+            font-size: 0.8rem;
+            line-height: 1.6;
+            padding: 0.1rem 0.6rem;
+            color: #495057;
+            white-space: nowrap;
+        }
+        .tts-engine button + button { border-left: 1px solid #ced4da; }
+        .tts-engine button.on {
+            background: #0d6efd;
+            color: #fff;
+        }
+        .tts-engine button:disabled { opacity: 0.45; }
+        body.reader-dark .reader-main .tts-engine { border-color: #4b4f55; }
+        body.reader-dark .reader-main .tts-engine button { color: #c9cdd3; }
+        body.reader-dark .reader-main .tts-engine button + button { border-left-color: #4b4f55; }
+        body.reader-dark .reader-main .tts-engine button.on { background: #3d6fd0; color: #fff; }
+        /* 系统朗读那一行的小提示（按句朗读 / 自动续章） */
+        .tts-hint {
+            font-size: 0.76rem;
+            color: #6c757d;
+            line-height: 1.5;
+        }
+        body.reader-dark .reader-main .tts-hint { color: #9aa0a6; }
         /* ===== 阅读背景色选择器（网文护眼配色）===== */
         /* 浮动按钮：紧贴折叠(☰)按钮下方，位置随侧边栏开合同步偏移 */
         .bg-fab {
@@ -569,7 +617,7 @@
                 <div>
                     <div class="toc-volume-header" @click="toggleVolume(vol.volumeNumber)">
                         <i class="bi" :class="openVolumes.includes(vol.volumeNumber) ? 'bi-chevron-down' : 'bi-chevron-right'"></i>
-                        <span x-text="'第' + vol.volumeNumber + '卷 ' + (vol.title || '')"></span>
+                        <span x-text="volumeLabel(vol)"></span>
                     </div>
                     <div class="toc-volume-chapters" x-show="openVolumes.includes(vol.volumeNumber)">
                         <template x-for="chapter in chaptersInVolume(vol)" :key="chapter.number">
@@ -662,8 +710,9 @@
         <p class="text-muted mb-4" x-show="author" x-cloak x-text="'作者：' + author"></p>
 
         <!-- TTS Controls：默认折叠成一行（标题 + 音色/语速摘要 + 主操作 + 箭头），
-             展开后才给音色、语速、段落长度、翻章、导出。手机上一行装不下原来那 5 行控件。 -->
-        <div class="tts-toolbar mb-4" x-show="tts.configs.length > 0" x-cloak>
+             展开后才给音色、语速、段落长度、翻章、导出。手机上一行装不下原来那 5 行控件。
+             ★ 显隐看 ttsReady() 而不是「有没有服务端配置」—— 系统朗读根本不需要服务端配置 -->
+        <div class="tts-toolbar mb-4" x-show="ttsReady()" x-cloak>
             <div class="tts-bar">
                 <!-- 整块摘要就是开关：点标题、点音色摘要、点箭头都能展开 -->
                 <button type="button" class="tts-toggle"
@@ -716,7 +765,22 @@
             <!-- 展开态：手机竖排三行（标签列左对齐），宽屏横排一行 -->
             <div class="tts-detail" id="tts-detail" x-show="ttsOpen" x-cloak>
                 <div class="tts-detail-inner">
-                    <div class="tts-row" x-show="tts.configs.length > 1" x-cloak>
+                    <!-- 引擎：服务端语音（音色多、可导出 MP3，但每次都要合成）/ 系统朗读（本机引擎，零延迟不花钱） -->
+                    <div class="tts-row">
+                        <span class="tts-label text-muted">引擎</span>
+                        <div class="tts-engine" role="group" aria-label="朗读引擎">
+                            <button type="button" :class="{ on: tts.engine === 'server' }"
+                                    :disabled="tts.configs.length === 0"
+                                    :title="tts.configs.length === 0 ? '这个项目还没配置服务端语音' : '服务端合成，音色多，可导出 MP3'"
+                                    @click="setEngine('server')">服务端语音</button>
+                            <button type="button" :class="{ on: tts.engine === 'system' }"
+                                    :disabled="!sys.supported"
+                                    :title="sys.supported ? '用本机语音引擎朗读，不联网、不花钱' : '这个浏览器不支持系统朗读'"
+                                    @click="setEngine('system')">系统朗读</button>
+                        </div>
+                        <span></span>
+                    </div>
+                    <div class="tts-row" x-show="tts.engine === 'server' && tts.configs.length > 1" x-cloak>
                         <span class="tts-label text-muted">配置</span>
                         <select class="form-select form-select-sm" x-model="tts.selectedConfigId"
                                 @change="onConfigChange()" aria-label="朗读配置">
@@ -726,7 +790,7 @@
                         </select>
                         <span></span>
                     </div>
-                    <div class="tts-row">
+                    <div class="tts-row" x-show="tts.engine === 'server'" x-cloak>
                         <span class="tts-label text-muted">音色</span>
                         <select class="form-select form-select-sm" x-model="tts.voice"
                                 @change="saveTtsPrefs()" aria-label="朗读音色">
@@ -736,14 +800,14 @@
                         </select>
                         <span></span>
                     </div>
-                    <div class="tts-row">
+                    <div class="tts-row" x-show="tts.engine === 'server'" x-cloak>
                         <span class="tts-label text-muted">语速</span>
                         <input type="range" class="form-range tts-range"
                                min="0.25" max="4.0" step="0.25"
                                x-model="tts.speed" @change="saveTtsPrefs()" aria-label="朗读语速">
                         <span class="tts-speed-val text-muted" x-text="tts.speed + 'x'"></span>
                     </div>
-                    <div class="tts-row">
+                    <div class="tts-row" x-show="tts.engine === 'server'" x-cloak>
                         <span class="tts-label text-muted">段落</span>
                         <div class="d-flex align-items-center gap-1">
                             <input type="number" class="form-control form-control-sm tts-num"
@@ -755,6 +819,29 @@
                                    @change="saveTtsPrefs()" aria-label="最大段落字数">
                             <span class="small text-muted">字</span>
                         </div>
+                        <span></span>
+                    </div>
+                    <!-- ===== 系统朗读：只给「音色 / 语速」两项，段落长度是服务端切块用的，这里不需要 ===== -->
+                    <div class="tts-row" x-show="tts.engine === 'system'" x-cloak>
+                        <span class="tts-label text-muted">音色</span>
+                        <select class="form-select form-select-sm" x-model="sys.voiceName"
+                                @change="onSysVoiceChange()" aria-label="系统朗读音色">
+                            <template x-for="v in sys.voices" :key="v.name">
+                                <option :value="v.name" x-text="v.label"></option>
+                            </template>
+                        </select>
+                        <span></span>
+                    </div>
+                    <div class="tts-row" x-show="tts.engine === 'system'" x-cloak>
+                        <span class="tts-label text-muted">语速</span>
+                        <input type="range" class="form-range tts-range"
+                               min="0.6" max="1.8" step="0.1"
+                               x-model.number="sys.rate" @change="saveTtsPrefs()" aria-label="系统朗读语速">
+                        <span class="tts-speed-val text-muted" x-text="Number(sys.rate).toFixed(1) + 'x'"></span>
+                    </div>
+                    <div class="tts-row" x-show="tts.engine === 'system'" x-cloak>
+                        <span class="tts-label text-muted"></span>
+                        <span class="tts-hint">按句朗读，当前句高亮并自动滚动；一章读完自动接下一章。</span>
                         <span></span>
                     </div>
                     <!-- 播放列表的翻章：折叠态只留暂停/停止，上一章/下一章放这儿 -->
@@ -802,7 +889,7 @@
                     </h3>
                     <!-- Per-chapter TTS controls
                          停止态：只给【播放】；播放中：【暂停】【停止】；暂停中：【播放】【停止】。 -->
-                    <span x-show="tts.configs.length > 0" x-cloak
+                    <span x-show="ttsReady()" x-cloak
                           x-data="{ cn: chapter.number }"
                           class="tts-chapter-actions"
                           :class="{ 'is-active': tts.playing === cn }">
@@ -838,9 +925,11 @@
                               x-text="'即将播放第' + tts.nextChapter + '章…'"></span>
                     </span>
                 </div>
-                <div class="chapter-content mt-3" x-text="chapter.content || '（暂无内容）'">
-                    章节内容
-                </div>
+                <!-- 正文用 x-html：系统朗读要按句套 <span> 才能高亮。
+                     没有朗读时返回的只是转义过的纯文本，和原来的 x-text 等价。
+                     :data-chapter 让「高亮第 N 章第 k 句」能精确定位（页面上所有章都在同一个 DOM 里）。 -->
+                <div class="chapter-content mt-3" :data-chapter="chapter.number"
+                     x-html="chapterBody(chapter)">章节内容</div>
             </div>
         </template>
 
@@ -888,6 +977,8 @@
         </button>
     </div>
 
+    <!-- 公共库：目录里的卷头文案用 SC.volumeLabel（第N卷 卷标题），别再各写一份拼接 -->
+    <script src="/js/common.js"></script>
     <script src="/vendor/alpinejs/cdn.min.js" defer></script>
     <script>
     /*
@@ -926,6 +1017,26 @@
     };
     </script>
     <script>
+    /* ===== 系统朗读的音色白/黑名单（与单词匹配页同一套判断，不要写第二份口径）=====
+       白名单 = 中文可用、听着像人声的音色，数组顺序就是优先级；
+       黑名单 = 名字里带这些片段的整蛊音 / 老式机器人音，一律不进下拉。
+       （单词匹配也踩过：不钉音色时 macOS 会落到 Albert/Zarvox 这类整蛊音，听不出念的是什么。） */
+    var VOICE_GOOD_ZH = ['Google 普通话（中国大陆）', 'Google 普通话', 'Meijia', '美佳',
+        'Sinji', 'Tingting', 'Ting-Ting', '婷婷', 'Li-mu', 'Yu-shu'];
+    var VOICE_BAD = ['albert', 'bad news', 'bahh', 'bells', 'boing', 'bubbles', 'cellos',
+        'good news', 'jester', 'organ', 'superstar', 'trinoids', 'whisper', 'wobble', 'zarvox',
+        'deranged', 'hysterical', 'grandma', 'grandpa', 'eddy', 'flo', 'reed', 'rocko',
+        'sandy', 'shelley', 'fred', 'kathy', 'ralph', 'junior'];
+
+    function isBadVoice(name) {
+        var n = String(name || '').toLowerCase();
+        if (!n) return true;
+        for (var i = 0; i < VOICE_BAD.length; i++) {
+            if (n.indexOf(VOICE_BAD[i]) >= 0) return true;
+        }
+        return false;
+    }
+
     function readerApp() {
         // projectId 同步从路径取：侧栏「返回项目」等链接不必等正文数据
         const m = window.location.pathname.match(/\/projects\/(\d+)\/read/);
@@ -936,6 +1047,13 @@
         return {
             // 正文数据还在路上：骨架屏先顶上
             booting: true,
+            // hash 直达只补一次：补过之后用户滚到哪儿算哪儿，别再抢滚动位置
+            _hashJumpDone: false,
+            _hashJumpNo: null,       // 正在校正的章号（null = 不校正）
+            _hashSelfScroll: false,  // 刚由我们自己发起滚动（scroll 事件要用它区分）
+            _hashSelfAt: 0,
+            _hashUserTook: false,    // 用户自己动过（滚轮 / 键盘 / 点击）
+            _hashGuardBound: false,
             projectId: pathPid,
             projectTitle: '',
             author: '',
@@ -971,7 +1089,100 @@
                     if (typeof window.repositionSideStoryBlocks === 'function') {
                         window.repositionSideStoryBlocks(this.volumes);
                     }
+                    // 正文铺完才补 hash 跳转：原生跳转在解析期就发生，那会儿章节还不存在
+                    this.jumpToHashChapter();
                 });
+            },
+            /**
+             * hash 直达（/read#chapter-7）。
+             *
+             * 这页原来是后端直出正文，浏览器解析到 #chapter-7 就在，原生跳转自然生效；
+             * 改成前端异步取数之后，解析期那一跳必然落空，页面停在页首 —— 加载越慢越明显。
+             * 所以数据铺完、DOM 出来后自己补一次。
+             *
+             * 补的时候还不能只跳一次：正文刚铺开的这一两百毫秒里，骨架屏才撤、
+             * 收听条要等 tts 配置回来才显示，上方元素的高度会再变一次，
+             * 按当时的位置跳下去，最后会偏出半屏（实测偏 150px）。
+             * 因此跳完再「校」几次，直到目标章真的贴住视口顶部。
+             */
+            jumpToHashChapter(retry = 0) {
+                if (this._hashJumpDone) return;
+                const m = (window.location.hash || '').match(/chapter-(\d+)/);
+                if (!m) {
+                    this._hashJumpDone = true;   // 没有 hash 可跳，不用再试
+                    return;
+                }
+                const no = parseInt(m[1], 10);
+                const el = document.getElementById('chapter-' + no);
+                if (!el) {
+                    // 模板还没落定时会取不到：短重试几次，别让『没跳成』变成常态
+                    if (retry < 6) setTimeout(() => this.jumpToHashChapter(retry + 1), 120);
+                    return;
+                }
+                this._hashJumpDone = true;
+                const top = el.getBoundingClientRect().top;
+                // 已经在视口上半部分 = 原生跳转本来就成功了（快加载的常见情况），别再多跳一下
+                if (top >= -8 && top <= Math.min(window.innerHeight * 0.5, 400)) return;
+                this._hashJumpNo = no;
+                this._hashUserTook = false;
+                if (!this._hashGuardBound) {
+                    this._hashGuardBound = true;
+                    // 用户一动手就彻底撒手：滚轮 / 触屏 / 键盘 / 点击都算
+                    const yieldToUser = () => { this._hashUserTook = true; };
+                    ['wheel', 'touchstart', 'keydown', 'mousedown', 'pointerdown'].forEach(ev =>
+                        window.addEventListener(ev, yieldToUser, { passive: true }));
+                    // 拖滚动条不发上面那些事件，只能靠 scroll 反推：
+                    // 我们自己滚的那一下会打 _hashSelfScroll 标记，没标记的就是别人滚的
+                    window.addEventListener('scroll', () => {
+                        if (this._hashJumpNo === null) return;
+                        if (this._hashSelfScroll) { this._hashSelfScroll = false; return; }
+                        if (Date.now() - this._hashSelfAt < 150) return;   // 自己那一跳的事件迟到
+                        this._hashUserTook = true;
+                        this._hashJumpNo = null;                           // 撒手，别再拉回来
+                    }, { passive: true });
+                }
+                this.scrollToChapterEl(el);
+                this.updateChapterNav();
+                this.settleHashChapter();
+            },
+            /** 我们自己发起的跳转：打标记，供 scroll 监听区分「这一下不是用户滚的」 */
+            scrollToChapterEl(el) {
+                this._hashSelfScroll = true;
+                this._hashSelfAt = Date.now();
+                // 必须点名 instant：默认的 auto 会走浏览器自己的平滑滚动，
+                // 长文里从页首晃到第 7 章要一秒多，看着像页面失控
+                try { el.scrollIntoView({ block: 'start', behavior: 'instant' }); }
+                catch (e) { el.scrollIntoView({ block: 'start' }); }
+            },
+            /**
+             * 跳完的一秒内校正位置：上方元素（骨架屏撤场、收听条等 tts 配置、番外块插队）
+             * 还在改高度，按当时的位置跳下去最后能偏出半屏（实测 162px）。
+             * 偏差超过 scroll-margin 就再贴一次，贴住或试够次数就收手。
+             *
+             * ★ 不能拿「scrollY 变没变」判断用户是否接管：scrollIntoView 要到下一帧才生效，
+             *   刚读完 scrollY 还是旧值，一比对就误判成「用户滚了」而放弃校正（这里踩过）。
+             *   所以首次校正先等两帧，之后只靠 scroll 事件的 selfScroll 标记区分。
+             */
+            settleHashChapter(tries = 0) {
+                const no = this._hashJumpNo;
+                if (no === null || no === undefined) return;
+                if (this._hashUserTook) { this._hashJumpNo = null; return; }
+                const el = document.getElementById('chapter-' + no);
+                if (!el) { this._hashJumpNo = null; return; }
+                if (tries === 0) {
+                    // 等自己那一跳落定（两帧），否则量到的还是跳动前的位置
+                    requestAnimationFrame(() => requestAnimationFrame(() => this.settleHashChapter(1)));
+                    return;
+                }
+                const top = el.getBoundingClientRect().top;
+                // -6~24：scroll-margin-top 是 .75rem，正常落在 12px 附近
+                if ((top >= -6 && top <= 24) || tries > 10) {
+                    this._hashJumpNo = null;
+                    return;
+                }
+                this.scrollToChapterEl(el);
+                this.updateChapterNav();
+                setTimeout(() => this.settleHashChapter(tries + 1), 140);
             },
             initVolumes() {
                 const hash = window.location.hash;
@@ -1090,6 +1301,14 @@
                 }
                 return this.sideStoriesData.filter(ss => ss.attachedVolume == volNum);
             },
+            /**
+             * 目录卷头文案：统一走 SC.volumeLabel（第N卷 卷标题）。
+             * 原来这里手拼 `'第' + n + '卷 ' + title`，而 title 在卷没改名时本身就是「第N卷」，
+             * 目录里就变成「第1卷 第1卷」。
+             */
+            volumeLabel(vol) {
+                return SC.volumeLabel(vol);
+            },
             tts: {
                 configs: [],
                 selectedConfigId: null,
@@ -1105,7 +1324,28 @@
                 preGeneratedFiles: {},
                 autoNextTimer: null,  // 播完 → 下一章的 3 秒定时器
                 nextChapter: null,    // 待自动续播的章号（非 null 即处于续播倒计时）
-                pauseResolve: null    // 流式播放暂停在切片边界时的唤醒函数
+                pauseResolve: null,   // 流式播放暂停在切片边界时的唤醒函数
+                engine: 'server'      // 'server' = 服务端合成 / 'system' = 本机语音引擎
+            },
+            /* ===== 系统朗读（Web Speech API）=====
+               与服务端那条链路完全独立：不下载音频、不耗额度，按句 speak 就行。
+               句子切分放在客户端（见 sysBuildSentences）：正文本来就已经在页面里，
+               而服务端切块是「按字数取舍」（minLen/maxLen + 去标点 + 合并短句），
+               切出来的既不是句子也对不回原文，拿来做高亮必然错位。 */
+            sys: {
+                supported: !!(window.speechSynthesis && window.SpeechSynthesisUtterance),
+                voices: [],          // [{name, label, lang}]
+                voiceName: '',
+                rate: 1.0,
+                chapter: null,       // 正在读的章号
+                index: -1,           // 当前句下标（-1 = 还没开口）
+                total: 0,            // 本章句数
+                queue: [],           // [{text, idx}]（空白句已剔除）
+                speaking: false,
+                session: 0,          // 每次新会话 +1；旧回调拿旧号直接丢，避免「上一章的 onend 推进这一章」
+                gapTimer: null,      // 句间 0.1s / 出错 0.3s 的定时器
+                watchdog: null,      // 兜底：引擎不回调 onend 时强行推进，别整章卡死
+                htmlCache: {}        // 章号 -> 带 <span> 的高亮版 HTML（没进缓存的章按纯文本渲染）
             },
             playlist: {
                 isActive: false,
@@ -1120,6 +1360,12 @@
             ttsOpen: false,
             /* 折叠行右侧的摘要文案：多配置时带上配置名，再给音色和语速 */
             ttsSummary() {
+                if (this.tts.engine === 'system') {
+                    const parts = ['系统朗读'];
+                    if (this.sys.voiceName) parts.push(this.sysLabelOf(this.sys.voiceName));
+                    parts.push(Number(this.sys.rate).toFixed(1) + 'x');
+                    return parts.join(' · ');
+                }
                 const parts = [];
                 if (this.tts.configs.length > 1) {
                     const cfg = this.tts.configs.find(c => c.id === this.tts.selectedConfigId);
@@ -1129,7 +1375,13 @@
                 parts.push(this.tts.speed + 'x');
                 return parts.join(' · ');
             },
+            /* 收听条 / 章节按钮到底显不显示：服务端有配置，或者浏览器能系统朗读，二者有一即可 */
+            ttsReady() {
+                return this.tts.configs.length > 0 || this.sys.supported;
+            },
             async initTts() {
+                // 系统音色先起：它不依赖服务端接口，接口慢/挂了也不该让「系统朗读」跟着不可用
+                this.initSysTts();
                 try {
                     const res = await fetch(`/projects/${projectId}/tts/configs`);
                     if (res.ok) {
@@ -1147,6 +1399,10 @@
                 const voices = this.getVoiceOptions();
                 if (voices.length > 0 && !voices.includes(this.tts.voice)) {
                     this.tts.voice = voices[0];
+                }
+                // 服务端一个配置都没有时，系统朗读是唯一选择 —— 直接把引擎切过去
+                if (this.tts.configs.length === 0 && this.sys.supported) {
+                    this.tts.engine = 'system';
                 }
                 // Load pre-generated files
                 try {
@@ -1170,6 +1426,11 @@
                         if (prefs.configId && this.tts.configs.some(c => c.id == prefs.configId)) {
                             this.tts.selectedConfigId = prefs.configId;
                         }
+                        // 引擎选择要持久化：用户选了系统朗读，下次进来还是系统朗读
+                        if (prefs.engine === 'system' && this.sys.supported) this.tts.engine = 'system';
+                        else if (prefs.engine === 'server') this.tts.engine = 'server';
+                        if (prefs.sysVoice) this.sys.voiceName = prefs.sysVoice;
+                        if (prefs.sysRate) this.sys.rate = Number(prefs.sysRate);
                     }
                 } catch (e) {}
             },
@@ -1180,9 +1441,288 @@
                         speed: this.tts.speed,
                         minLen: this.tts.minLen,
                         maxLen: this.tts.maxLen,
-                        configId: this.tts.selectedConfigId
+                        configId: this.tts.selectedConfigId,
+                        engine: this.tts.engine,
+                        sysVoice: this.sys.voiceName,
+                        sysRate: this.sys.rate
                     }));
                 } catch (e) {}
+            },
+            /* ===================== 系统朗读实现 ===================== */
+            /* 引擎切换：两条链路不能同时抢喇叭 —— 先把正在播的停掉再换 */
+            setEngine(engine) {
+                if (engine === this.tts.engine) return;
+                if (engine === 'system' && !this.sys.supported) return;
+                if (engine === 'server' && this.tts.configs.length === 0) return;
+                this.stopChapter();
+                this.tts.engine = engine;
+                this.saveTtsPrefs();
+            },
+            /* 音色列表：中文优先，剔除整蛊音色，白名单排前面。
+               Chrome 首次 getVoices() 常返回空数组，必须靠 voiceschanged 再算一次。 */
+            initSysTts() {
+                if (!this.sys.supported) return;
+                const rebuild = () => {
+                    let all = [];
+                    try { all = window.speechSynthesis.getVoices() || []; } catch (e) { all = []; }
+                    const zh = all.filter(v => /^zh/i.test(v.lang || ''));
+                    // 一个中文音色都没有时退回全部：宁可让用户自己挑，也别给空下拉
+                    const pool = (zh.length ? zh : all).filter(v => !isBadVoice(v.name));
+                    const list = pool.map(v => ({
+                        name: v.name,
+                        lang: v.lang,
+                        label: v.name + (v.lang ? '（' + String(v.lang).replace('_', '-') + '）' : '')
+                    }));
+                    const rank = (n) => {
+                        const i = VOICE_GOOD_ZH.indexOf(n);
+                        return i < 0 ? 99 : i;
+                    };
+                    list.sort((a, b) => rank(a.name) - rank(b.name) || String(a.name).localeCompare(String(b.name)));
+                    this.sys.voices = list;
+                    if (!list.length) return;
+                    if (!this.sys.voiceName || !list.some(v => v.name === this.sys.voiceName)) {
+                        this.sys.voiceName = list[0].name;
+                    }
+                };
+                rebuild();
+                try {
+                    window.speechSynthesis.addEventListener('voiceschanged', rebuild);
+                } catch (e) { /* 老浏览器没有事件，靠首次列表 */ }
+                // 探针出口：无头环境发不出声音，只能核「读到哪一句、用哪个音色」
+                window.__readerSysState = () => this.sysDebug();
+            },
+            sysDebug() {
+                return {
+                    engine: this.tts.engine,
+                    supported: this.sys.supported,
+                    chapter: this.sys.chapter,
+                    index: this.sys.index,
+                    total: this.sys.total,
+                    speaking: this.sys.speaking,
+                    paused: this.tts.paused,
+                    voice: this.sys.voiceName,
+                    rate: Number(this.sys.rate),
+                    highlighted: (document.querySelector('.tts-sent-active') || {}).textContent || ''
+                };
+            },
+            sysLabelOf(name) {
+                const v = (this.sys.voices || []).find(x => x.name === name);
+                return v ? v.name : (name || '');
+            },
+            sysVoice() {
+                const name = this.sys.voiceName;
+                let all = [];
+                try { all = window.speechSynthesis.getVoices() || []; } catch (e) { all = []; }
+                return all.find(v => v.name === name) || all.find(v => /^zh/i.test(v.lang || '')) || null;
+            },
+            onSysVoiceChange() {
+                this.saveTtsPrefs();
+                // 换音色：正在读就从当前这一句重开，别等整章读完
+                if (this.sys.speaking && this.sys.chapter != null) {
+                    this.sysPlayChapter(this.sys.chapter, Math.max(0, this.sys.index));
+                }
+            },
+            escapeHtml(s) {
+                return String(s === null || s === undefined ? '' : s)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            },
+            /**
+             * 按句切分正文（客户端切分）。
+             * ★ 关键约束：切出来的片段必须能**原样拼回正文**，否则高亮的句子会和页面上的字对不上。
+             * 所以这里只做「在句末标点后切一刀」，标点、引号、换行、空格全部原样保留在 HTML 里，
+             * 只是把非空白片段包进 <span data-idx>。空白片段不生成 span（不朗读）。
+             */
+            sysBuildSentences(content) {
+                const text = String(content || '');
+                if (!text.trim()) return { html: this.escapeHtml(text), sentences: [] };
+                const CLOSERS = '”’」』）)]】》"\'';
+                const parts = [];
+                let cur = '';
+                for (let i = 0; i < text.length; i++) {
+                    const ch = text[i];
+                    cur += ch;
+                    if ('。！？!?…'.indexOf(ch) < 0) continue;
+                    // 句末标点后面紧跟的收尾引号/括号属于这一句（「他说：“走。”」）
+                    while (i + 1 < text.length && CLOSERS.indexOf(text[i + 1]) >= 0) {
+                        cur += text[++i];
+                    }
+                    parts.push(cur);
+                    cur = '';
+                }
+                if (cur) parts.push(cur);
+
+                const sentences = [];
+                let html = '';
+                let k = 0;
+                for (const raw of parts) {
+                    const m = raw.match(/^([\s\S]*?)(\s*)$/);
+                    const body = m ? m[1] : raw;
+                    const tail = m ? m[2] : '';
+                    // body 前面的空白（换行/缩进）单独输出，span 只包正文，避免高亮把行首空白也染上
+                    const lead = (body.match(/^\s*/) || [''])[0];
+                    const coreText = body.slice(lead.length);
+                    html += this.escapeHtml(lead);
+                    if (coreText) {
+                        // 朗读用的文本：跨段时句内可能有换行，折叠成空格再交给引擎
+                        sentences.push({ text: coreText.replace(/\s+/g, ' '), idx: k });
+                        html += '<span class="tts-sent" data-idx="' + k + '">'
+                              + this.escapeHtml(coreText) + '</span>';
+                        k++;
+                    }
+                    html += this.escapeHtml(tail);
+                }
+                return { html, sentences };
+            },
+            /** 正文渲染出口：正在读的章用带 span 的版本，其余章退回纯文本（和原来的 x-text 等价） */
+            chapterBody(chapter) {
+                const cached = this.sys.htmlCache[chapter.number];
+                if (cached) return cached;
+                return this.escapeHtml(chapter.content || '（暂无内容）');
+            },
+            sysClearTimers() {
+                if (this.sys.watchdog) { clearTimeout(this.sys.watchdog); this.sys.watchdog = null; }
+                if (this.sys.gapTimer) { clearTimeout(this.sys.gapTimer); this.sys.gapTimer = null; }
+            },
+            sysClearHighlight() {
+                const els = document.querySelectorAll('.tts-sent-active');
+                for (const el of els) el.classList.remove('tts-sent-active');
+            },
+            /** 高亮当前句 + 跟着滚。只在这一句快出视口时才滚，否则整页会一直晃 */
+            sysHighlight(num, idx) {
+                const prev = document.querySelector('.tts-sent-active');
+                if (prev) prev.classList.remove('tts-sent-active');
+                const host = document.querySelector('.chapter-content[data-chapter="' + num + '"]');
+                if (!host) return;
+                const el = host.querySelector('.tts-sent[data-idx="' + idx + '"]');
+                if (!el) return;
+                el.classList.add('tts-sent-active');
+                const r = el.getBoundingClientRect();
+                const H = window.innerHeight || 800;
+                if (r.top < 96 || r.bottom > H - 130) {
+                    const y = window.scrollY + r.top - Math.max(120, Math.round(H * 0.32));
+                    window.scrollTo({ top: y, behavior: 'smooth' });
+                }
+            },
+            /**
+             * 开始用系统朗读念第 num 章（fromIndex 可指定从第几句起）。
+             * 走的是和单章/全文收听同一套状态：tts.playing / tts.paused / playlist.currentIndex，
+             * 这样顶部按钮、章节按钮、翻章按钮都不用为「系统朗读」再写一份。
+             */
+            sysPlayChapter(num, fromIndex) {
+                if (!this.sys.supported) return;
+                const chapter = (this.chapters || []).find(c => c.number === num);
+                if (!chapter) return;
+                this.stopAudio();                    // 会 cancel 旧语音、清 gap/watchdog、session+1
+                const built = this.sysBuildSentences(chapter.content);
+                this.sys.htmlCache[num] = built.html; // 触发重渲染，页面上才出现 span
+                this.sys.queue = built.sentences;
+                this.sys.total = built.sentences.length;
+                this.sys.chapter = num;
+                this.sys.index = -1;
+                this.sys.speaking = true;
+                this.sys.pendingIdx = null;
+                this.sys.session += 1;
+                const session = this.sys.session;
+                this.tts.playing = num;
+                this.tts.paused = false;
+                if (this.playlist.isActive) {
+                    this.playlist.paused = false;
+                    this.savePlaylistState();
+                }
+                if (this.sys.total === 0) {           // 空章：直接算读完
+                    this.sysOnChapterEnd(session);
+                    return;
+                }
+                const start = (fromIndex != null && fromIndex >= 0 && fromIndex < this.sys.total) ? fromIndex : 0;
+                // 等 Alpine 把 span 渲染出来，再去高亮第一句
+                this.$nextTick(() => this.sysSpeakAt(session, start));
+            },
+            /** 读第 idx 句。所有异步回调都带 session 号，过期的一律丢弃 */
+            sysSpeakAt(session, idx) {
+                if (session !== this.sys.session) return;
+                if (idx >= this.sys.queue.length) { this.sysOnChapterEnd(session); return; }
+                if (this.tts.paused) { this.sys.pendingIdx = idx; return; }
+                const item = this.sys.queue[idx];
+                this.sys.index = idx;
+                this.sysHighlight(this.sys.chapter, item.idx);
+
+                const u = new SpeechSynthesisUtterance(item.text);
+                const v = this.sysVoice();
+                if (v) u.voice = v;                       // ★ 必须显式钉音色，只给 lang 会落到系统默认音色
+                u.lang = (v && v.lang) || 'zh-CN';
+                u.rate = Math.min(2, Math.max(0.5, Number(this.sys.rate) || 1));
+                u.pitch = 1;
+
+                let done = false;
+                const finish = (delay) => {
+                    if (done) return;
+                    done = true;
+                    // ★ 先认 session 再动定时器：cancel() 会触发上一轮 utterance 的 onerror，
+                    // 那条迟到回调如果去 clearTimers，会把**新一轮**的 watchdog 一起清掉
+                    if (session !== this.sys.session) return;
+                    this.sysClearTimers();
+                    this.sys.gapTimer = setTimeout(() => this.sysSpeakAt(session, idx + 1), delay);
+                };
+                u.onend = () => finish(100);              // 句间 0.1s
+                u.onerror = (e) => {
+                    const err = (e && e.error) || '';
+                    if (err === 'canceled' || err === 'interrupted') { finish(0); return; }
+                    // 出错不打断整章：忽略这一句，0.3s 后接着下一句
+                    console.warn('[sys-tts] 第' + idx + '句朗读失败: ' + err);
+                    finish(300);
+                };
+                this.sys.utterance = u;
+                try {
+                    window.speechSynthesis.speak(u);
+                } catch (err) {
+                    finish(300);
+                    return;
+                }
+                // 兜底：后台标签页/锁屏时部分浏览器不再回调 onend，按字数估个上限强行推进
+                this.sys.watchdog = setTimeout(() => {
+                    if (done || session !== this.sys.session) return;
+                    done = true;
+                    try { window.speechSynthesis.cancel(); } catch (e) {}
+                    this.sysClearTimers();
+                    this.sys.gapTimer = setTimeout(() => this.sysSpeakAt(session, idx + 1), 300);
+                }, Math.max(4000, Math.round(item.text.length * 320 / u.rate) + 2500));
+            },
+            sysPause() {
+                try { window.speechSynthesis.pause(); } catch (e) {}
+            },
+            sysResume() {
+                // 停在两句之间（gap 定时器里）时引擎没有在念，pause/resume 都无效，得手动续
+                if (this.sys.pendingIdx != null) {
+                    const idx = this.sys.pendingIdx;
+                    this.sys.pendingIdx = null;
+                    this.sysSpeakAt(this.sys.session, idx);
+                    return;
+                }
+                try { window.speechSynthesis.resume(); } catch (e) {}
+            },
+            sysStop() {
+                this.sys.session += 1;                    // 旧回调全部作废
+                this.sysClearTimers();
+                try { window.speechSynthesis.cancel(); } catch (e) {}
+                this.sys.speaking = false;
+                this.sys.pendingIdx = null;
+                this.sys.chapter = null;
+                this.sys.index = -1;
+                this.sys.queue = [];
+                this.sysClearHighlight();
+            },
+            /** 一章读完：交给 onTtsChapterEnded 走「自动下一章」，和音频链路共用同一套翻章 */
+            sysOnChapterEnd(session) {
+                if (session !== this.sys.session) return;
+                const num = this.sys.chapter;
+                this.sys.speaking = false;
+                this.sysClearTimers();
+                this.sysClearHighlight();
+                this.sys.chapter = null;
+                this.sys.queue = [];
+                this.tts.playing = null;
+                this.tts.paused = false;
+                this.onTtsChapterEnded(num);
             },
             /* ===== 单章播放控制：停止态 / 播放中 / 暂停中 三态 ===== */
             clearAutoNext() {
@@ -1199,6 +1739,12 @@
                     this.playlist.paused = true;
                     this.savePlaylistState();
                 }
+                if (this.tts.engine === 'system') {
+                    // 系统朗读：引擎自己要暂停；若正卡在两句之间的 100ms 空档，
+                    // pause() 对「还没开口的下一句」无效 —— sysSpeakAt 会认 paused 把下标挂起
+                    this.sysPause();
+                    return;
+                }
                 if (this.tts.audio && !this.tts.audio.paused) {
                     this.tts.audio.pause();
                 }
@@ -1212,6 +1758,16 @@
                 // 本章已播完、正在等那 3 秒 ⇒ 直接切下一章，不用把等待熬满
                 if (this.tts.nextChapter != null) {
                     this.goNextChapter();
+                    return;
+                }
+                if (this.tts.engine === 'system') {
+                    const num = this.sys.chapter;
+                    if (num == null) {
+                        // 已经收摊（比如被 watchdog 判停）：重开当前章，别让「继续」点了没反应
+                        if (this.tts.playing != null) this.sysPlayChapter(this.tts.playing);
+                        return;
+                    }
+                    this.sysResume();
                     return;
                 }
                 if (this.tts.audio && this.tts.audio.paused && !this.tts.audio.ended) {
@@ -1294,9 +1850,16 @@
                 this.tts.playing = num;
                 this.tts.paused = true;
                 this.tts.nextChapter = next;
-                this.tts.autoNextTimer = setTimeout(() => this.goNextChapter(), 3000);
+                // 系统朗读没有合成等待，空档短一点更连贯；服务端那条要等首块音频，留 3 秒
+                const gap = this.tts.engine === 'system' ? 800 : 3000;
+                this.tts.autoNextTimer = setTimeout(() => this.goNextChapter(), gap);
             },
             async playChapter(num) {
+                // 系统朗读走另一条链路：不取音频、不调合成接口，直接按句 speak
+                if (this.tts.engine === 'system') {
+                    this.sysPlayChapter(num);
+                    return;
+                }
                 this.stopAudio();
                 // Check for pre-generated file first
                 if (this.tts.preGeneratedFiles && this.tts.preGeneratedFiles[num]) {
@@ -1545,6 +2108,8 @@
                     this.tts.audio = null;
                 }
                 this.tts.playing = null;
+                // 系统朗读那条链路也一起停：两条链路共用「停止/暂停」，不能只停其中一条
+                this.sysStop();
             },
             onConfigChange() {
                 // Reset voice to first available from new config

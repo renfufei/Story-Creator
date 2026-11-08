@@ -138,11 +138,15 @@
     <template x-for="(v, index) in volumes" :key="v.id">
         <div class="card mb-3 vol-card" x-cloak>
             <div class="card-header py-2 d-flex flex-wrap align-items-center gap-2">
-                <strong x-text="'第' + v.volumeNumber + '卷'"></strong>
-                <span class="text-muted" x-text="v.title"></span>
+                <!-- 卷头统一文案：粗体「第N卷」+ 灰字卷标题（标题停在默认值时自动退回故事弧线名） -->
+                <strong x-text="volumeNo(v)"></strong>
+                <span x-show="volumeTitleOf(v)" x-text="volumeTitleOf(v)"
+                      :class="volumeNo(v) ? 'text-muted' : 'fw-semibold'"></span>
                 <span class="badge bg-secondary"
                       x-text="(v.chapterCount || 0) + '章' + (v.chapterCount ? '（' + v.chapterStart + '-' + v.chapterEnd + '）' : '')"></span>
-                <span class="badge bg-light text-dark" x-show="v.arcName" x-text="v.arcName"></span>
+                <!-- 弧线名徽标：卷头标题已经退回弧线名时别再重复显示（同一段字出现两次） -->
+                <span class="badge bg-light text-dark" x-show="v.arcName && v.arcName !== volumeTitleOf(v)"
+                      x-text="v.arcName"></span>
                 <div class="ms-auto d-flex flex-wrap gap-2">
                     <button class="btn btn-sm btn-outline-secondary" @click="renameVolume(v)"><i class="bi bi-pencil"></i> 改名</button>
                     <button class="btn btn-sm btn-outline-danger" @click="removeVolume(v)" :disabled="busy">

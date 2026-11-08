@@ -1100,7 +1100,9 @@
                             .filter(Boolean)
                             .sort((a, b) => a.chapterNumber - b.chapterNumber);
                         if (chapters.length === 0) continue;
-                        const label = (g.title && String(g.title).trim()) ? String(g.title) : ('第' + g.volumeNumber + '卷');
+                        // 卷头统一文案（第N卷 + 卷标题）：原来只取 title，默认卷标题「第N卷」会把卷号挤掉，
+                        // 改过名的卷又只剩标题没有卷号，全站文案对不上，统一走 SC.volumeLabel
+                        const label = SC.volumeLabel(g);
                         vols.push({volume: g.volumeNumber, label: label, chapters: chapters});
                     }
                     if (vols.length > 0) return vols;

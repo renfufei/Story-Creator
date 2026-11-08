@@ -50,6 +50,23 @@ var TICK_MS = 80;
 /* 判停提前量：比词尾早 20ms，避免把下一个词的起音带进来。 */
 var TAIL_PAD = 0.02;
 
+/* ★ 起播提前量：**不从词起点起播，而是再往前退这么多秒**。
+ *
+ * 为什么必须退：sprite 里每个词前面只有 LEAD_MS（0.25s）静音，真正语音紧跟着就来了。
+ * 而 InnerAudioContext 的 `startTime` 在真机上**落点会偏晚**（Android 尤其明显，实测
+ * 偏差可达 100~300ms），一旦偏晚量超过前导静音，播放就会从词中间开始 —— 听感是
+ * 「前面被截断了一大块」，越短的词越像念不全。网页端不受影响：HtmlAudioElement 的
+ * `currentTime` 精确到样本，所以同一个 sprite、同一份 sprite.json，网页正常、小程序出问题。
+ *
+ * 用户报的就是这个：序列配对（pep-topic）里的疑问词 who/what/when/where/why/how
+ * 片段只有 0.68~0.85s，被切掉一百多毫秒就只剩半个词。
+ *
+ * 退 0.15s 是**零代价**的：词与词之间本来就有 0.25（前导）+ 0.25（尾部）= 0.5s 静音，
+ * 退 0.15s 只多播一点静音，绝不会听到上一个词。配合 LEAD_MS=250，总容错 0.40s。
+ * ⚠️ 别再往回调小；真要调，必须同时看 gen_word_audio.py 的 LEAD_MS。
+ */
+var SEEK_GUARD = 0.15;
+
 /* 硬超时余量：词长之外再给 1.5s，无论如何都要停（兜底，不参与正常路径）。 */
 var HARD_PAD_MS = 1500;
 
@@ -370,12 +387,23 @@ function play(word, bookId, restart) {
     var a = freshAudio(url);
     var mySeq = ++seq;
 
-    /* 全新实例 + startTime：文件是本机缓存，起播就是从词起点开始。 */
-    a.startTime = start;
+    /* 全新实例 + startTime：起播点**比词起点再早 SEEK_GUARD 秒**。真机上 startTime
+       落点会偏晚，不给余量就会从词中间开播（短词尤其明显）—— 见 SEEK_GUARD 注释。 */
+    var from = Math.max(0, start - SEEK_GUARD);
+    a.startTime = from;
 
     cur = {
+        /* start 仍是**词起点**：纠偏判断（tick 里的 DRIFT 分支）要以它为准，
+           不能换成 from，否则「偏晚」会被当成正常而放过。 */
         start: start,
         end: end,
+        /* ★ dur 保持「词长」不变，**不要把 from 让出来的 0.15s 加进来**。
+           两种 base 口径都靠这个值收在对的地方：
+             · base = ct ≈ from（正常） ⇒ 停在 from + 词长 = end - 0.15，
+               正好落在尾部 0.25s 静音里，语音完整、少等 0.15s；
+             · base = start（首帧采样晚 > DRIFT） ⇒ 停在 start + 词长 = end，精确。
+           若把 dur 改成 end - from，第二种情况会晚停 0.15s（虽然仍在下一个词的
+           前导静音内，但没必要，而且探针 ⑥ 会红）。 */
         dur: end - start,
         base: null,
         t0: Date.now(),

@@ -155,6 +155,78 @@ def encode(src: Path, dest: Path, sample_rate: int, bitrate: str,
     return True, ""
 
 
+# ── 静音治理（2026-11-08）──────────────────────────────────────────────
+# edge-tts 在词首固定留 ~0.22s、词尾留 0.6~0.95s 静音。九册实测：整册 2194s 里
+# **只有 545s 是有声的（静音占 75%）** —— 因此「说完还要干等近一秒」不是错觉，
+# 是音轨里真有这么多空白。这里统一：裁掉首尾静音 → 前置 LEAD_MS → 后置 HOLD_MS。
+#
+#   LEAD_MS  词前的空白。**不是「让起音不贴着点击」这么简单** —— 它同时是小程序取片的
+#            容错余量，见下面那条 ★。
+#   HOLD_MS  词后留一点，避免判停（speech.js 的 elapsed >= dur - TAIL_PAD）把尾音掐掉。
+#
+# 顺带的好处：sprite 时长直接砍到约 43%，32 kbps 原声反而比 24 kbps 精简版更小。
+#
+# ★ 2026-11-08 100 → 250 ms：**原来的 0.1s 是零余量，短词在小程序里被切掉词首**。
+#   实测（pep-topic 156 词解码后逐词扫描首个非静音点）：155 个词的前导静音精确等于
+#   0.100s，尾部 0.269s，片段中位数 0.92s，最短的 `it` 只有 0.68s（真正语音 0.33s）。
+#   网页端 HtmlAudioElement 的 currentTime 定位精确到样本，所以网页一直正常；
+#   小程序 InnerAudioContext 的 `startTime` 在真机（尤其 Android）上落点会偏晚，
+#   偏差一旦超过 0.1s 就直接吃进词首语音 —— 越短的词越明显，用户报的正是
+#   「序列配对里的疑问词（who/what/when/where/why/how）读音不全、前面像被截断」。
+#   加长到 0.25s 后，配合 speech.js 的 SEEK_GUARD（再提前 0.15s 起播），
+#   总余量 0.40s，足以吸收真机 seek 误差，同时词间隔仍有 0.5s 不会串到上一个词。
+#   ⚠️ 别再往回调小：这 0.25s 里没有一毫秒是多余的，它买的就是「seek 偏晚也不切词」。
+TRIM_ENABLED = True
+LEAD_MS = 250
+HOLD_MS = 250
+TRIM_THRESHOLD = 400      # 低于 ≈ -38 dBFS 视为静音（16 bit 满幅 32767）
+
+
+def _decode_pcm(path: Path, sample_rate: int) -> bytes:
+    """解成裸 PCM（s16le / 单声道）。注意不能用 run()：它开了 text=True，会把二进制读坏。"""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path),
+                        "-f", "s16le", "-ac", "1", "-ar", str(sample_rate), "-"],
+                       capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError("解码失败: " + r.stderr.decode("utf-8", "ignore")[:120])
+    return r.stdout
+
+
+def condition_word(raw: Path, dest: Path, sample_rate: int, bitrate: str,
+                   normalize: bool, fmt: str) -> tuple[bool, str]:
+    """裁掉首尾静音 + 前置 LEAD_MS + 后置 HOLD_MS，然后编码成 dest。"""
+    import array
+
+    try:
+        pcm = _decode_pcm(raw, sample_rate)
+    except RuntimeError as e:
+        return False, str(e)[:120]
+    a = array.array("h")
+    a.frombytes(pcm[:len(pcm) - len(pcm) % 2])
+    if not a:
+        return False, "空音频"
+
+    i, j = 0, len(a) - 1
+    while i <= j and abs(a[i]) < TRIM_THRESHOLD:
+        i += 1
+    while j > i and abs(a[j]) < TRIM_THRESHOLD:
+        j -= 1
+    if j <= i:                       # 整段都是静音：原样保留，交给上层判时长
+        i, j = 0, len(a) - 1
+    body = a[i:j + 1]
+    padded = array.array("h", [0]) * int(sample_rate * LEAD_MS / 1000) + body \
+        + array.array("h", [0]) * int(sample_rate * HOLD_MS / 1000)
+
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "c.pcm"
+        p.write_bytes(padded.tobytes())
+        ok, err = encode(p, dest, sample_rate, bitrate, normalize, fmt,
+                         src_pcm_rate=sample_rate)
+    if not ok:
+        return False, f"编码失败: {err}"
+    return True, ""
+
+
 def synth_say(word: str, dest: Path, voice: str, rate: int, sample_rate: int,
               bitrate: str, normalize: bool, fmt: str) -> tuple[bool, str]:
     """say → aiff → 目标格式。"""
@@ -163,7 +235,10 @@ def synth_say(word: str, dest: Path, voice: str, rate: int, sample_rate: int,
         r = run(["say", "-v", voice, "-r", str(rate), "-o", str(aiff), word])
         if r.returncode != 0 or not aiff.exists():
             return False, f"say 失败: {r.stderr.strip()[:120]}"
-        ok, err = encode(aiff, dest, sample_rate, bitrate, normalize, fmt)
+        if TRIM_ENABLED:
+            ok, err = condition_word(aiff, dest, sample_rate, bitrate, normalize, fmt)
+        else:
+            ok, err = encode(aiff, dest, sample_rate, bitrate, normalize, fmt)
         if not ok:
             return False, f"编码失败: {err}"
     dur = probe_duration(dest)
@@ -191,7 +266,10 @@ def synth_edge(word: str, dest: Path, voice: str, edge_rate: str, sample_rate: i
             return False, f"edge 失败: {str(e)[:120]}"
         if not raw.exists() or raw.stat().st_size < 512:
             return False, "edge 返回空音频"
-        ok, err = encode(raw, dest, sample_rate, bitrate, normalize, fmt)
+        if TRIM_ENABLED:
+            ok, err = condition_word(raw, dest, sample_rate, bitrate, normalize, fmt)
+        else:
+            ok, err = encode(raw, dest, sample_rate, bitrate, normalize, fmt)
         if not ok:
             return False, f"编码失败: {err}"
     dur = probe_duration(dest)
@@ -269,6 +347,8 @@ def build_sprite(bag: Path, words: list, files: dict, sample_rate: int, bitrate:
 
 
 def main() -> int:
+    # 静音治理的开关允许命令行覆盖，必须在任何 LEAD_MS 读取之前声明
+    global TRIM_ENABLED, LEAD_MS, HOLD_MS
     ap = argparse.ArgumentParser()
     ap.add_argument("--book", nargs="+", default=None,
                     help="册次 id，可多个；all = 全部人教版册次")
@@ -283,12 +363,22 @@ def main() -> int:
     ap.add_argument("--normalize", action="store_true", help="响度归一")
     ap.add_argument("--jobs", type=int, default=1, help="并发数（edge 建议 3~6）")
     ap.add_argument("--sprite", action="store_true", help="额外产出整册单文件 + 偏移索引")
+    ap.add_argument("--lead-ms", type=int, default=LEAD_MS,
+                    help=f"词前留的空白毫秒（默认 {LEAD_MS}）")
+    ap.add_argument("--hold-ms", type=int, default=HOLD_MS,
+                    help=f"词后留的静音毫秒（默认 {HOLD_MS}）")
+    ap.add_argument("--no-trim", dest="trim", action="store_false",
+                    help="不裁剪首尾静音（2026-11-08 之前的旧行为：静音占 75%%）")
     ap.add_argument("--prune", action="store_true",
                     help="生成 sprite 后删除单词文件（只适合确定只走 sprite 的册）")
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--check", action="store_true", help="只核对产物")
     args = ap.parse_args()
+
+    TRIM_ENABLED = args.trim
+    LEAD_MS = args.lead_ms
+    HOLD_MS = args.hold_ms
 
     def_voice, def_sr, def_br = ENGINE_DEFAULTS[args.engine]
     voice = args.voice or def_voice

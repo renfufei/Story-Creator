@@ -181,6 +181,7 @@ function workflowOutlineMixin() {
                                 if (!vol) {
                                     vol = {
                                         volumeNumber: sv.volumeNumber, title: sv.title,
+                                        arcName: sv.arcName,
                                         arcSummary: sv.arcSummary || '', chapterStart: sv.chapterStart,
                                         chapterEnd: sv.chapterEnd, expanded: true,
                                         editingArc: false, arcSummaryEdit: '', chapters: []
@@ -232,6 +233,7 @@ function workflowOutlineMixin() {
                         this.outlineVolumes = data.volumes.map(v => ({
                             volumeNumber: v.volumeNumber,
                             title: v.title,
+                            arcName: v.arcName,
                             arcSummary: v.arcSummary || '',
                             chapterStart: v.chapterStart,
                             chapterEnd: v.chapterEnd,
@@ -258,6 +260,9 @@ function workflowOutlineMixin() {
                         this.outlineVolumes = [{
                             volumeNumber: 1,
                             title: '全部章节',
+                            // 老数据没有分卷记录，这里是「一份大纲装全部章节」的假分组：
+                            // 打上 legacy 标记，卷头就不套「第N卷」前缀（否则会出现「第1卷 全部章节」）
+                            legacy: true,
                             arcSummary: '',
                             chapterStart: 1,
                             chapterEnd: data.legacyChapters.length,
