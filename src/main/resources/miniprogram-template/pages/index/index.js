@@ -64,7 +64,7 @@ Page({
     results: [],      // 结果列表
     resultTip: '',    // 命中的匹配档位说明
     hasTopic: false,  // 词库里有没有【序列配对】那一册（旧数据没有 ⇒ 不挂死入口）
-    topicDesc: '英文按顺序 · 中文打乱',
+    topicDesc: '英文按顺序 · 释义打乱',
     /* 【序列配对】的专题选择面板。
        ⚠️ 这里**不能**用 wx.showActionSheet：它一次最多列 6 项（官方硬限制），
        而专题册已经有 14 个主题（数字 / 序数 / 星期 / 月份 / 季节 / 时刻 / 亲属 /
@@ -93,7 +93,7 @@ Page({
         var words = 0;
         for (var i = 0; i < themes.length; i++) words += themes[i].words;
         patch.hasTopic = true;
-        patch.topicDesc = '英文按顺序 · 中文打乱 · ' + themes.length + ' 个专题 · ' + words + ' 词';
+        patch.topicDesc = '英文按顺序 · 释义打乱 · ' + themes.length + ' 个主题 · ' + words + ' 词';
       }
     }
 
@@ -119,7 +119,7 @@ Page({
   /* 转发给好友。别人点开是**全新状态**：本小程序不联网、进度与错题本按设备存本机，
      分享不携带任何数据。 */
   onShareAppMessage: function () {
-    return { title: '单词趣味配对 · 英汉单词查询与配对', path: '/pages/index/index' };
+    return { title: '单词趣味配对 · 单词查询与配对练习', path: '/pages/index/index' };
   },
 
   /* 分享到朋友圈：返回值不能指定 path（进入固定打开当前页），只有 title / query / imageUrl。 */

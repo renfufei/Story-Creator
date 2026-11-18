@@ -89,6 +89,15 @@ window.loadTxtImportData = function () {
                     <label class="form-label">选择 TXT 文件</label>
                     <input type="file" class="form-control" accept=".txt" @change="onFileSelect($event)">
                 </div>
+                <div class="mb-3 form-check">
+                    <input class="form-check-input" type="checkbox" id="t2s-checkbox"
+                           x-model="toSimplified" :disabled="uploading">
+                    <label class="form-check-label" for="t2s-checkbox">繁体转简体</label>
+                    <div class="form-text">
+                        勾选后，导入时把繁体中文（台湾 / 香港）正文与章节标题一并转换为简体。
+                        编码也会优先按繁体（Big5）识别。第二步里也能改这一项（会按新设置重新解析）。
+                    </div>
+                </div>
                 <div class="mb-3" x-show="fileBaseName">
                     <label class="form-label">文件名（去后缀）</label>
                     <input type="text" class="form-control" x-model="fileBaseName" readonly title="可选中拷贝部分信息">
@@ -153,6 +162,7 @@ window.loadTxtImportData = function () {
             <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
                 <strong>第二步：预览 &amp; 调整章节</strong>
                 <div>
+                    <span class="badge bg-success me-2" x-show="convertedNote" x-text="convertedNote"></span>
                     <span class="badge bg-info me-2" x-text="'共 ' + chapters.length + ' 章'"></span>
                     <span class="badge bg-secondary" x-text="formatWordCount(totalWordCount) + ' 字'"></span>
                 </div>
@@ -166,13 +176,25 @@ window.loadTxtImportData = function () {
                 </div>
             </div>
             <div class="card-body">
-                <div class="mb-3 d-flex gap-2">
-                    <button class="btn btn-sm btn-outline-secondary" @click="step = 1">
+                <div class="mb-3 d-flex flex-wrap align-items-center gap-2">
+                    <button class="btn btn-sm btn-outline-secondary" @click="step = 1" :disabled="uploading">
                         <i class="bi bi-arrow-left"></i> 返回
                     </button>
-                    <button class="btn btn-sm btn-outline-primary" @click="resplit()">
+                    <button class="btn btn-sm btn-outline-primary" @click="resplit()" :disabled="uploading">
                         <i class="bi bi-arrow-clockwise"></i> 重新分割
                     </button>
+                    <!-- 「繁体转简体」与第一步同一个状态（同一个 x-model），两步共用一份真相：
+                         改这里要重新读原文件，所以先确认再重跑上传+分割 -->
+                    <div class="form-check mb-0 ms-auto">
+                        <input class="form-check-input" type="checkbox" id="t2s-checkbox-step2"
+                               x-model="toSimplified" :disabled="uploading"
+                               @change="onToSimplifiedChangeInStep2($event)">
+                        <label class="form-check-label small" for="t2s-checkbox-step2">
+                            繁体转简体
+                            <span class="text-muted" x-show="!uploading">（改这里会按新设置重新解析）</span>
+                            <span class="text-muted" x-show="uploading" x-cloak>（重新解析中…）</span>
+                        </label>
+                    </div>
                 </div>
 
                 <div class="table-responsive" style="max-height:500px;overflow-y:auto;">
@@ -239,10 +261,16 @@ function txtImport() {
         // Step 1
         file: null,
         fileBaseName: '',
+        // 上次选中文件的指纹（名字|大小|修改时间）：用来判断「换了一本书」还是「同一个文件重选」
+        fileKey: '',
         title: '',
         genre: '',
         genreTouched: false,
         author: '',
+        // 繁体转简体：默认不勾（用户明确要求），也不记到 localStorage，避免下次自动勾上
+        // 第一、二步共用这一个状态（第二步改会触发重新解析）
+        toSimplified: false,
+        convertedNote: '',
         selectedConfigIds: [],
         uploading: false,
         saving: false,
@@ -308,16 +336,31 @@ function txtImport() {
         },
 
         onFileSelect(event) {
-            this.file = event.target.files[0];
-            if (!this.file) { this.fileBaseName = ''; return; }
+            const f = event && event.target && event.target.files ? event.target.files[0] : null;
+            // 弹窗点了「取消」（没 files）时不能清掉已选文件，否则按钮变灰像是页面坏了
+            if (!f) return;
+            const key = [f.name, f.size, f.lastModified].join('|');
+            const sameFile = key === this.fileKey;
+            this.file = f;
             // 只读展示用：去掉扩展名的文件名（供用户拷贝部分信息）
-            this.fileBaseName = (this.file.name || '').replace(/\.[^.]+$/, '');
-            const parsed = this.parseFilename(this.file.name);
-            // 仅在用户尚未手动修改时自动填充，避免覆盖用户编辑
-            if (!this.title) this.title = parsed.title;
-            if (!this.author) this.author = parsed.author;
-            // 题材默认「其他」：用户未手动选择过题材时，让 AI 在逆向工程中识别
+            this.fileBaseName = (f.name || '').replace(/\.[^.]+$/, '');
+            if (sameFile) return;   // 同一个文件重新选：不动已填内容
+
+            // —— 换文件 = 重新导入 ——
+            // 以前这里是「只在输入框为空时才填」，所以选中第二本书后标题/作者还停在上本书。
+            // 现在换文件一律按新文件名重新解析（跨书串味比覆盖手填更糟）。
+            this.fileKey = key;
+            const parsed = this.parseFilename(f.name);
+            this.title = parsed.title || '';
+            this.author = parsed.author || '';
+            // 题材：用户手动选过就尊重选择，否则回到「其他」让 AI 在逆向工程里识别
             if (!this.genreTouched) this.genre = 'OTHER';
+            // 上一本书的「已转简体 / 编码」提示、分割结果、任务 id 全部作废
+            this.convertedNote = '';
+            this.jobId = null;
+            this.chapters = [];
+            this.totalWordCount = 0;
+            this.step = 1;
         },
 
         onGenreChange() {
@@ -364,8 +407,19 @@ function txtImport() {
             }
         },
 
+        /** 第一步的「上传并分割」按钮 */
         async uploadAndSplit() {
-            if (!this.file) return;
+            await this.runUploadAndSplit({});
+        },
+
+        /**
+         * 上传 + 分割。第二步改了「繁体转简体」也要走这里（stayInStep2），
+         * 因为转换发生在服务端读文件那一刻，前端改状态没法回溯。
+         * @returns {Promise<boolean>} 是否成功
+         */
+        async runUploadAndSplit(opts) {
+            const stayInStep2 = !!(opts && opts.stayInStep2);
+            if (!this.file || this.uploading) return false;
             this.uploading = true;
             try {
                 const formData = new FormData();
@@ -373,31 +427,68 @@ function txtImport() {
                 if (this.title) formData.append('title', this.title);
                 if (this.genre) formData.append('genre', this.genre);
                 if (this.author) formData.append('author', this.author);
+                formData.append('traditionalToSimplified', this.toSimplified ? 'true' : 'false');
 
                 const uploadResp = await fetch('/import/txt/upload', {method: 'POST', body: formData});
                 const uploadData = await uploadResp.json();
-                if (uploadData.error) { alert(uploadData.error); return; }
-
-                this.jobId = uploadData.jobId;
-                this.title = uploadData.title;
+                if (uploadData.error) { SC.toast.error(uploadData.error); return false; }
+                const jobId = uploadData.jobId;
 
                 // Split
-                const splitResp = await fetch('/import/txt/' + this.jobId + '/split', {
+                const splitResp = await fetch('/import/txt/' + jobId + '/split', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({configIds: this.selectedConfigIds})
                 });
                 const splitData = await splitResp.json();
-                if (splitData.error) { alert(splitData.error); return; }
+                if (splitData.error) { SC.toast.error(splitData.error); return false; }
 
+                // 两次请求都成功才落状态：失败时页面（含勾选框）保持原样，不会出现「显示已转简体、正文其实没转」
+                this.jobId = jobId;
+                this.title = uploadData.title || this.title;
+                // 回显「转过了」与「认成什么编码」：繁体书最常见的坑就是编码认错，
+                // 用户看到不是 UTF-8 才好在预览里判断有没有乱码
+                this.convertedNote = uploadData.simplified
+                    ? ('已转简体 · ' + (uploadData.charset || 'UTF-8'))
+                    : '';
                 this.chapters = splitData.chapters;
                 this.totalWordCount = this.chapters.reduce((s, c) => s + c.wordCount, 0);
                 this.step = 2;
-            } catch(e) {
-                alert('上传失败: ' + e.message);
+                if (stayInStep2) {
+                    SC.toast.success(this.toSimplified
+                        ? '已按「繁体转简体」重新解析，共 ' + this.chapters.length + ' 章'
+                        : '已取消「繁体转简体」并重新解析，共 ' + this.chapters.length + ' 章');
+                }
+                return true;
+            } catch (e) {
+                SC.toast.error('上传失败: ' + e.message);
+                return false;
             } finally {
                 this.uploading = false;
             }
+        },
+
+        /**
+         * 第二步里的「繁体转简体」：与第一步共用 toSimplified。
+         * 改了要重新读原文件，所以先确认；取消（或重新解析失败）就把勾选状态还原回去。
+         */
+        async onToSimplifiedChangeInStep2(event) {
+            const want = !!(event && event.target ? event.target.checked : this.toSimplified);
+            this.toSimplified = want;
+            if (this.uploading) { this.toSimplified = !want; return; }
+            if (!this.file) {
+                SC.toast.warn('原始文件已不在内存里，请返回第一步重新选择文件');
+                this.toSimplified = !want;
+                return;
+            }
+            const ok = await SC.confirm({
+                title: want ? '按「繁体转简体」重新解析？' : '取消「繁体转简体」并重新解析？',
+                message: '会用这份原始文件按新设置重新读取并重新分割章节。\n第二步里手改过的章节标题会被重置。',
+                confirmText: '重新解析'
+            });
+            if (!ok) { this.toSimplified = !want; return; }
+            const done = await this.runUploadAndSplit({stayInStep2: true});
+            if (!done) this.toSimplified = !want;
         },
 
         async resplit() {

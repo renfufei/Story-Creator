@@ -400,10 +400,10 @@ Page({
   _hint: function () {
     var s = this._s;
     if (s.auto.mode) return '自动练习中 · 可随时暂停或退出';
-    if (!s.selUid) return '先点一个英文单词，再点它对应的中文';
+    if (!s.selUid) return '先点一个英文单词，再点它对应的释义';
     var c = this._findCard(s.selUid);
     if (!c) return '';
-    if (c.side === 'L') return '已选中「' + c.text + '」，请在右侧找到它的中文';
+    if (c.side === 'L') return '已选中「' + c.text + '」，请在右侧找到它的释义';
     return '已选中「' + c.text + '」，请在左侧找到它的英文';
   },
 
@@ -444,6 +444,10 @@ Page({
       }
       out.push({
         stage: g.stage,
+        /* stage 是内部 key（isOpen / toggleStage / stageOf 全靠它，不能动）；
+           这里给一个只用于**展示**的名字。「专题」在审核口径里属于敏感词，
+           界面上一律叫「主题」，数据侧保持原样、不牵动网页端与词库元数据。 */
+        stageLabel: g.stage === '专题' ? '主题' : g.stage,
         books: books,
         levelCount: g.levelCount,
         wordCount: g.wordCount,
@@ -1063,7 +1067,7 @@ Page({
     this._autoSeq++;
     var token = this._autoSeq;
     this._autoStage = 'start';
-    this._setAutoTip('开始练习', '先看英文，再找中文');
+    this._setAutoTip('开始练习', '先看英文，再找释义');
     s.auto.countdown = 0;
     this.sync();
 
@@ -1118,7 +1122,7 @@ Page({
         if (!(await this._autoSleep(AUTO_STEP, token))) return;
 
         this._autoStage = 'pick-zh';
-        this._setAutoTip('找出中文', enCard.text);
+        this._setAutoTip('找出释义', enCard.text);
         if (!(await this._autoSleep(AUTO_STEP, token))) return;
 
         this._pick('R', zhIdx, true);                    // 配对成功

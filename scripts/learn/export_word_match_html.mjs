@@ -383,10 +383,19 @@ try {
     const AUDIO_DST = path.join(OUT_DIR, 'audio', 'word-match');
     if (fs.existsSync(AUDIO_SRC)) {
         fs.rmSync(AUDIO_DST, { recursive: true, force: true });
-        fs.cpSync(AUDIO_SRC, AUDIO_DST, { recursive: true });
+        /* **只拷整册 sprite，不拷逐词单文件**。页面里 AUDIO_BOOKS 全册 `single: 0`，
+           播放一律走 sprite.m4a + sprite.json 的 seek 定位，逐词 m4a 在网页版一次都不会被请求；
+           照目录全拷会白带 ~1000 个文件（约 8MB），探针 ⑫「单文件已移除应 404」也会因此变成 200。
+           逐词单文件只服务于小程序链路与人工试听，它们的源母版在 src 下、不受影响。 */
+        const keepM4a = new Set(['sprite.m4a', 'silence.m4a']);
+        fs.cpSync(AUDIO_SRC, AUDIO_DST, {
+            recursive: true,
+            filter: (src) => path.extname(src).toLowerCase() !== '.m4a'
+                || keepM4a.has(path.basename(src))
+        });
         const bags = fs.readdirSync(AUDIO_DST, { withFileTypes: true })
             .filter(d => d.isDirectory()).map(d => d.name);
-        console.log(`  内置读音：${bags.length} 册（${bags.join(', ')}）→ ${AUDIO_DST}`);
+        console.log(`  内置读音：${bags.length} 册（${bags.join(', ')}）· 仅 sprite → ${AUDIO_DST}`);
     } else {
         console.log('  ⚠️ 没有内置读音目录，产物将全部依赖系统朗读');
     }

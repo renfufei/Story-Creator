@@ -9,6 +9,8 @@ import com.storycreator.persistence.entity.TxtImportJobEntity;
 import com.storycreator.persistence.repository.ProjectRepository;
 import com.storycreator.txtimport.ChapterSplitConfigService;
 import com.storycreator.txtimport.ReProtocol;
+import com.storycreator.txtimport.TraditionalToSimplifiedConverter;
+import com.storycreator.txtimport.TxtCharsetDecoder;
 import com.storycreator.txtimport.TxtFilenameParser;
 import com.storycreator.txtimport.TxtImportBackgroundService;
 import com.storycreator.txtimport.TxtImportBackgroundService.GenerationTask;
@@ -25,7 +27,6 @@ import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,15 +74,28 @@ public class TxtImportApiController {
     }
 
 
+    /**
+     * 上传 TXT 并建导入任务。
+     *
+     * @param traditionalToSimplified 勾了「繁体转简体」时为 true：全文（含章节标题）先转成简体再入库，
+     *                                同时把编码猜测偏向繁体（Big5）。默认 false，行为与以前一致。
+     */
     @PostMapping("/upload")
     public ResponseEntity<Map<String, Object>> upload(@RequestParam("file") MultipartFile file,
                                                       @RequestParam(value = "title", required = false) String title,
                                                       @RequestParam(value = "genre", required = false) String genre,
-                                                      @RequestParam(value = "author", required = false) String author) {
+                                                      @RequestParam(value = "author", required = false) String author,
+                                                      @RequestParam(value = "traditionalToSimplified", defaultValue = "false")
+                                                      boolean traditionalToSimplified) {
         try {
-            String content = new String(file.getBytes(), StandardCharsets.UTF_8);
+            TxtCharsetDecoder.DecodedText decoded =
+                    TxtCharsetDecoder.decode(file.getBytes(), traditionalToSimplified);
+            String content = decoded.text();
             if (content.isBlank()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "文件内容为空"));
+            }
+            if (traditionalToSimplified) {
+                content = TraditionalToSimplifiedConverter.toSimplified(content);
             }
 
             if (title == null || title.isBlank()) {
@@ -95,12 +109,14 @@ public class TxtImportApiController {
             }
 
             TxtImportJobEntity job = importService.createJob(title, genre, author, content);
-            return ResponseEntity.ok(Map.of(
-                    "status", "ok",
-                    "jobId", job.getId(),
-                    "title", job.getTitle(),
-                    "wordCount", job.getTotalWordCount()
-            ));
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("status", "ok");
+            resp.put("jobId", job.getId());
+            resp.put("title", job.getTitle());
+            resp.put("wordCount", job.getTotalWordCount());
+            resp.put("charset", decoded.charset());
+            resp.put("simplified", traditionalToSimplified);
+            return ResponseEntity.ok(resp);
         } catch (IOException e) {
             return ResponseEntity.badRequest().body(Map.of("error", "文件读取失败: " + e.getMessage()));
         }

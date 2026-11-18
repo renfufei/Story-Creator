@@ -164,7 +164,7 @@
                     <view class="wm-book-group-head {{g.isOpen ? 'is-open' : ''}}" hover-class="wm-tap"
                           data-stage="{{g.stage}}" bindtap="toggleStage">
                         <text class="wm-book-group-caret">›</text>
-                        <text class="wm-book-group-name">{{g.stage}}</text>
+                        <text class="wm-book-group-name">{{g.stageLabel}}</text>
                         <text class="wm-book-group-sub">
                             <text class="wm-book-group-cur" wx:if="{{g.hasCurrent}}">{{bookLabel}} · </text>{{g.books.length}} 册 · {{g.wordCount}} 词
                         </text>

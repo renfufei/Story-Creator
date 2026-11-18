@@ -15,7 +15,7 @@
     <!-- ==================== 页头：说明这一页是干什么的 ==================== -->
     <view class="ix-hero">
         <view class="ix-hero-title">单词趣味配对</view>
-        <view class="ix-hero-sub">输入英文单词或中文意思，查它在哪个词库、第几组</view>
+        <view class="ix-hero-sub">输入英文单词或释义，查它在哪一册、第几关</view>
         <view class="ix-hero-stat">{{stats}}</view>
     </view>
 
@@ -25,11 +25,10 @@
     <view class="ix-search-wrap" catchtap="noop">
         <view class="ix-search">
             <text class="ix-search-icon">🔍</text>
-            <input class="ix-search-input" value="{{q}}" placeholder="英文单词 / 中文意思"
+            <input class="ix-search-input" value="{{q}}" placeholder="输入单词或释义"
                    placeholder-class="ix-ph" confirm-type="search"
                    bindinput="onInput" bindconfirm="onSearch" />
             <view class="ix-search-clear" wx:if="{{q}}" hover-class="wm-tap" bindtap="onClear">✕</view>
-            <view class="ix-search-btn" hover-class="wm-tap" bindtap="onSearch">搜索</view>
         </view>
 
         <!-- 自动下拉：输入即出，最多 5 个单词（完全匹配时按其口径全部列出，可上下滚） -->
@@ -51,7 +50,13 @@
         </view>
     </view>
 
-    <!-- ==================== 结果列表：点「搜索」/ 回车后出现在下方 ==================== -->
+    <!-- ==================== 主按钮：开始查询 ====================
+         首页的视觉重点。原先是塞在输入框右侧的小按钮，主次不清；
+         现在改成整行主色大按钮，一进页面就落在「开始查询」上。
+         z-index 低于 .ix-search-wrap（5），下拉展开时会被浮层临时盖住，这是预期行为。 -->
+    <view class="ix-search-go" hover-class="wm-tap" bindtap="onSearch">开始查询</view>
+
+    <!-- ==================== 结果列表：点「开始查询」/ 回车后出现在下方 ==================== -->
     <view class="ix-sec" wx:if="{{searched}}">
         <view class="ix-sec-head">
             <view class="ix-sec-title">「{{resultQ}}」的查询结果</view>
@@ -69,21 +74,16 @@
         </view>
 
         <view class="ix-none" wx:if="{{!results.length}}">
-            没查到「{{resultQ}}」。试试只输单词的前几个字母，或换一个中文说法。
+            没查到「{{resultQ}}」。试试只输单词的前几个字母，或换个说法。
         </view>
     </view>
 
-    <!-- ==================== 还没搜索时给用法说明，别让主界面空着 ==================== -->
+    <!-- ==================== 还没查询时给一行带示例的提示 ====================
+         原来这里是「怎么查」四条图文说明：版式像文章、容易被判成资讯/科普，
+         而且示例词用的是敏感词。现在压成**一行**，示例换成中性的 word / 单词（英、中各一个，
+         「怎么查」这件事交给输入时的下拉去自证，不再堆列表。 -->
     <view class="ix-sec" wx:else>
-        <view class="ix-sec-head">
-            <view class="ix-sec-title">怎么查</view>
-        </view>
-        <view class="ix-guide">
-            <view class="ix-guide-item">· 查英文：输入 <text class="ix-code">liberty</text>，完全匹配的排在最前</view>
-            <view class="ix-guide-item">· 查中文：输入 <text class="ix-code">自由</text>，会剥掉 n. / v. 这类词性前缀再比</view>
-            <view class="ix-guide-item">· 边敲边看：每敲一下，下拉里最多列 5 个单词，点一行直接去那一关</view>
-            <view class="ix-guide-item">· 查不到就减字：只输前几个字母（如 <text class="ix-code">libe</text>）更容易命中</view>
-        </view>
+        <view class="ix-hint">输入 <text class="ix-code">word</text> 或者 <text class="ix-code">单词</text> 试试：英文或释义都能查</view>
     </view>
 
     <!-- ==================== 进入配对玩法 ==================== -->
@@ -91,14 +91,14 @@
         <view class="ix-entry-icon">🎯</view>
         <view class="ix-entry-main">
             <view class="ix-entry-title">趣味配对</view>
-            <view class="ix-entry-desc">英汉两列点选配对，支持自动练习与错题本</view>
+            <view class="ix-entry-desc">左右两列点选配对，含自动练习与错题本</view>
         </view>
         <view class="ix-entry-go">进入 ›</view>
     </view>
 
     <!-- ==================== 序列配对（有序词群） ====================
          玩法与趣味配对完全一样，差别只在发牌：左列英文保持 1→10、周一→周日、
-         一月→十二月 的原始顺序，只打乱中文（数字一乱就没法按序列背了）。
+         一月→十二月 的原始顺序，只打乱释义（数字一乱就没法按序列背了）。
          一册 14 个主题，点这里先弹面板让用户选主题。 -->
     <view class="ix-entry ix-entry-seq" wx:if="{{hasTopic}}" hover-class="wm-tap" bindtap="gotoTopic">
         <view class="ix-entry-icon">🔢</view>
@@ -109,16 +109,16 @@
         <view class="ix-entry-go">选择 ›</view>
     </view>
 
-    <!-- ==================== 序列配对 · 专题选择面板 ====================
+    <!-- ==================== 序列配对 · 主题选择面板 ====================
          为什么不用 wx.showActionSheet：它一次最多列 6 项（官方硬限制），
-         专题册有 14 个主题 ⇒ 超限直接 fail，表现就是「点了没反应」。
-         改成固定底部的页内面板后条目数不再受限，还能顺带标出每个专题练到第几关。
+         主题册有 14 个主题 ⇒ 超限直接 fail，表现就是「点了没反应」。
+         改成固定底部的页内面板后条目数不再受限，还能顺带标出每个主题练到第几关。
          点遮罩 = 取消；面板本体 catchtap="noop" 拦住冒泡，避免点列表时把面板关掉。 -->
     <view class="ix-sheet-wrap" wx:if="{{topicOpen}}" catchtap="closeTopic">
         <view class="ix-sheet" catchtap="noop">
             <view class="ix-sheet-head">
-                <view class="ix-sheet-title">序列配对 · 选一个专题</view>
-                <view class="ix-sheet-sub">英文保持原顺序，只打乱中文</view>
+                <view class="ix-sheet-title">序列配对 · 选一个主题</view>
+                <view class="ix-sheet-sub">英文保持原顺序，只打乱释义</view>
             </view>
             <scroll-view class="ix-sheet-list" scroll-y>
                 <view class="ix-tp" wx:for="{{topicRows}}" wx:key="name" data-i="{{index}}"
