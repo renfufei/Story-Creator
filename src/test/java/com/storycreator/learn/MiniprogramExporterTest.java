@@ -118,8 +118,9 @@ class MiniprogramExporterTest {
             assertThat(book.path("id").asText()).isNotBlank();
             assertThat(book.path("label").asText()).isNotBlank();
         }
-        assertThat(levels).as("关卡总数（教材 1370 + 四六级 2203）").isEqualTo(3573);
-        assertThat(words).as("词条总数（教材 7190 + 四六级 13159）").isEqualTo(20349);
+        /* 2026-11-20（2024 修订版教材）：小学三上~六上换新词表，教材侧 1370→1399 关、7190→7328 词 */
+        assertThat(levels).as("关卡总数（教材 1399 + 四六级 2203）").isEqualTo(3602);
+        assertThat(words).as("词条总数（教材 7328 + 四六级 13159）").isEqualTo(20487);
 
         JsonNode stages = root.path("stages");
         assertThat(stages.size()).as("小学 / 初中 / 高中 / 专题 / 大学").isEqualTo(5);
@@ -377,10 +378,16 @@ class MiniprogramExporterTest {
            变量是**分包个数**，不是体积、也不是音频码率（那批 7.5 kbps 文件在 9 分包时连过两次）。
            ⇒ 官方文档对分包个数没有上限（社区答复 100 个），所以这是个未公开的服务端限制，
              尚未确证（13 分包只失败过 1 次）。证实办法见 README「决定性实验」。
-           ⇒ 在那之前，加册仍须一册一发；真要扩容优先「合并分包」（单包 ≤ 2 MB，2 册一包）。 */
-        assertThat(total).as(String.format("总包 %.2f MB 超过 7.6 MB —— 32 kbps 原声 9 册实测 7.39 MB，"
+           ⇒ 在那之前，加册仍须一册一发；真要扩容优先「合并分包」（单包 ≤ 2 MB，2 册一包）。
+
+           2026-11-20（2024 修订版教材）：三上~六上 6 册换新词表，词量 583 → 721，
+           读音 sprite 合计 6.09 MB → **6.87 MB**，整包 **8.8 MB / 仍是 9 分包**。
+           分包数没动，而失败记录全部集中在 13 分包以上 ⇒ 闸门放到 9.3 MB。
+           若真机上传失败，回退顺序：① 先试再传一次；② 撤掉 pep-6-2 读音（-0.65 MB）；
+           ③ 合并分包（2 册一包，分包数 9 → 5）。**不要私自降码率**（用户明确要求 32 kbps）。 */
+        assertThat(total).as(String.format("总包 %.2f MB 超过 9.3 MB —— 32 kbps 原声 9 册实测 7.39 MB，"
                         + "再涨就先发一版验证（已验证可发布的上沿是 8.18 MB）", total / 1048576.0))
-                .isLessThanOrEqualTo(7L * 1024 * 1024 + 600 * 1024);
+                .isLessThanOrEqualTo(9L * 1024 * 1024 + 300 * 1024);
     }
 
     @Test

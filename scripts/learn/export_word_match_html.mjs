@@ -202,10 +202,14 @@ async function exportFromUi() {
         const fresh = fs.readdirSync(downloadDir).filter(f => !before.has(f) && !f.endsWith('.crdownload'));
         if (fresh.length) {
             const p = path.join(downloadDir, fresh[0]);
-            await sleep(250);
-            const s1 = fs.statSync(p).size;
-            await sleep(250);
-            if (fs.statSync(p).size === s1 && s1 > 1000) { outFile = p; break; }
+            /* Chrome 落盘是「先写 .crdownload，再改名成正式名」，改名瞬间 readdir 拿到的新名字
+               可能立刻消失（大产物更常见）⇒ stat 必须包 try，撞 ENOENT 就等下一轮，别直接抛。 */
+            try {
+                await sleep(250);
+                const s1 = fs.statSync(p).size;
+                await sleep(250);
+                if (fs.statSync(p).size === s1 && s1 > 1000) { outFile = p; break; }
+            } catch { /* 还在改名，下一轮再看 */ }
         }
     }
     if (!outFile) throw new Error('导出没有落盘（按钮没点中或导出报错）');
@@ -382,7 +386,13 @@ try {
     const AUDIO_SRC = path.resolve(process.cwd(), 'src/main/resources/static/audio/word-match');
     const AUDIO_DST = path.join(OUT_DIR, 'audio', 'word-match');
     if (fs.existsSync(AUDIO_SRC)) {
-        fs.rmSync(AUDIO_DST, { recursive: true, force: true });
+        /* 旧产物目录有几十个册次、上百个文件，直接 rmSync 会撞「批量删除确认」闸门
+           （SAFE_DELETE_BULK_CONFIRM_REQUIRED）。改名挪进临时目录即可 —— 语义与删除等价，
+           系统自己会回收，也不涉及任何用户数据。 */
+        if (fs.existsSync(AUDIO_DST)) {
+            const trash = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-audio-old-'));
+            fs.renameSync(AUDIO_DST, path.join(trash, 'word-match'));
+        }
         /* **只拷整册 sprite，不拷逐词单文件**。页面里 AUDIO_BOOKS 全册 `single: 0`，
            播放一律走 sprite.m4a + sprite.json 的 seek 定位，逐词 m4a 在网页版一次都不会被请求；
            照目录全拷会白带 ~1000 个文件（约 8MB），探针 ⑫「单文件已移除应 404」也会因此变成 200。

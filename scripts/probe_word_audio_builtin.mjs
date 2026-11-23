@@ -269,9 +269,19 @@ async function main() {
         dl && dlInfo && dlInfo.done >= 1,
         JSON.stringify(dlInfo));
 
+    /* ★ 取样词必须从**该册当前索引**里现取，不能硬编码：词表会随教材改版调整
+       （2026-11 三上换 2024 修订版词表后，原来的 ruler / book / pencil box 都已不在三上，
+       硬编码会退化成「索引里查不到 ⇒ 回落系统朗读」，看着像播放坏了）。 */
+    const sample = await evalJs(`(async () => {
+        const d = await (await fetch('/audio/word-match/${BOOK}/sprite.json')).json();
+        return d.words.slice(0, 4).map(function (w) { return w[0]; });
+    })()`);
+    check('⑨a 取样词取自该册真实索引（不是硬编码）',
+        Array.isArray(sample) && sample.length >= 4, JSON.stringify(sample));
+
     /* 关键验收：sprite 就绪后播放一个词，只应有 seek + play，**没有新的 src 赋值** */
     await clearLog();
-    await evalJs(`${D}.speak('ruler'); true`);
+    await evalJs(`${D}.speak(${JSON.stringify(sample[0])}); true`);
     await sleep(320);
     const log1 = await evalJs(`${LOG}.slice()`);
     check('⑨ 播放走 sprite：有 seek 定位、无新增音频请求（src）',
@@ -279,10 +289,10 @@ async function main() {
         && !log1.some(u => /^src:/.test(u)),
         JSON.stringify(log1));
 
-    /* seek 的目标必须落在索引里 ruler 的起点上（误差 < 10ms，证明偏移算对了） */
+    /* seek 的目标必须落在索引里该词的起点上（误差 < 10ms，证明偏移算对了） */
     const rulerEntry = await evalJs(`(async () => {
         const d = await (await fetch('/audio/word-match/${BOOK}/sprite.json')).json();
-        const e = d.words.filter(function (w) { return w[0] === 'ruler'; })[0];
+        const e = d.words.filter(function (w) { return w[0] === ${JSON.stringify(sample[0])}; })[0];
         return e || null;
     })()`);
     const seekVal = (log1.find(u => /^seek:/.test(u)) || '').replace('seek:', '');
@@ -292,7 +302,7 @@ async function main() {
 
     /* 连播多个词：每次都是 seek，请求数不增长 */
     await clearLog();
-    for (const w of ['book', 'pencil box', 'eraser']) {
+    for (const w of sample.slice(1, 4)) {
         await evalJs(`${D}.speak(${JSON.stringify(w)}); true`);
         await sleep(200);
     }
@@ -384,7 +394,7 @@ async function main() {
         !dead, 'dead=' + dead);
 
     await clearLog();
-    await evalJs(`${D}.speak('book'); true`);
+    await evalJs(`${D}.speak(${JSON.stringify(sample[0])}); true`);
     await sleep(300);
     const logAfter = await evalJs(`${LOG}.slice()`);
     check('⑱b 上面那次失败之后 sprite 仍然可用（仍有 seek、无新请求）',

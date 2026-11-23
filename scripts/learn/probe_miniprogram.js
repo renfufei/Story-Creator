@@ -219,11 +219,11 @@ function rankHolds(row, q) {
   section('A. utils/search.js —— 检索口径');
 
   const totals = bank.totals();
-  check('词库规模与 data/books.js 声明一致（27 册 / 3573 组 / 20349 词）',
-    totals.books === 27 && totals.levels === 3573 && totals.words === 20349,
+  check('词库规模与 data/books.js 声明一致（27 册 / 3602 组 / 20487 词）',
+    totals.books === 27 && totals.levels === 3602 && totals.words === 20487,
     JSON.stringify(totals));
   check('索引摊平后的行数 = 词条总数（没有漏册漏关）',
-    search._size() === ALL_ROWS && ALL_ROWS === 20349,
+    search._size() === ALL_ROWS && ALL_ROWS === 20487,
     'size=' + search._size() + ' oracle=' + ALL_ROWS);
 
   const empty = search.run('   ');
@@ -1130,8 +1130,9 @@ function rankHolds(row, q) {
     currentRoute = 'packages/pep-3-1/play/play';
     const spGuard = require(speechPath);
     instantiate(loadPage(subPlay)).onLoad({ bookId: 'pep-3-1' });
+    /* friend 在 3 上（交友与问候），3 下没有 ⇒ 同一册号才对得上索引 */
     const guardOk = typeof spGuard.play === 'function'
-      && spGuard.play('ruler', 'pep-3-2') === false && spGuard.play('ruler', 'pep-3-1') === true;
+      && spGuard.play('friend', 'pep-3-2') === false && spGuard.play('friend', 'pep-3-1') === true;
     check('speech.play 带错册号 ⇒ 返回 false（不拿 3 上的录音去念 3 下的词）', guardOk);
 
     /* ---- E14 换册后点读不能带残音（体验版 bug：先念半句上一个词，再从头念一遍） ----
