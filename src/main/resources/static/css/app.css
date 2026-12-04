@@ -529,6 +529,7 @@ a.sc-guidance-title:hover {
     display: block;
     color: inherit;
     text-decoration: none;
+    position: relative;   /* stretched-link 的定位基准（整卡点击靠它） */
 }
 
 .sc-card-block .card-title {
@@ -552,6 +553,7 @@ a.sc-guidance-title:hover {
     font-size: .78rem;
     font-weight: 500;
     line-height: 1.5;
+    text-decoration: none;
     transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
 
@@ -559,14 +561,28 @@ a.sc-guidance-title:hover {
     transition: transform .15s ease;
 }
 
-.sc-card-block:hover .sc-card-cta {
+.sc-card-block:hover .sc-card-cta:not(.sc-card-cta-alt) {
     background-color: var(--sc-link);
     border-color: var(--sc-link);
     color: #fff;
 }
 
-.sc-card-block:hover .sc-card-cta .bi {
+.sc-card-block:hover .sc-card-cta:not(.sc-card-cta-alt) .bi {
     transform: translateX(2px);
+}
+
+/* 卡片里的第二个动作胶囊（如【全文阅读】）：
+   ① 必须 z-index 压过 stretched-link 的透明覆盖层，否则点了还是进详情；
+   ② 只染自己的 hover —— 整卡 hover 时两个一起亮，就看不出点哪个了。 */
+.sc-card-cta-alt {
+    position: relative;
+    z-index: 2;
+}
+
+.sc-card-cta-alt:hover {
+    background-color: var(--sc-link);
+    border-color: var(--sc-link);
+    color: #fff;
 }
 
 /* ---------- 8. 锚点列表链：list-group 里的页内跳转（角色列表等） ---------- */
